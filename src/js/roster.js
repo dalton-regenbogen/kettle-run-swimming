@@ -47,6 +47,21 @@ function seasonText(label) {
   return label.replace("-", "–");
 }
 
+// Initials circle colors by class. All five are solid fills with the same thin outline, so they read
+// as one set: gray for 8th graders, white for freshmen, black for sophomores, school orange for juniors,
+// school green for seniors. These stay the same in dark mode, like the school colors.
+const CLASS_COLORS = {
+  "8th": "bg-[#71717a] text-white",
+  "Fr.": "bg-white text-[#111111]",
+  "So.": "bg-[#111111] text-white",
+  "Jr.": "bg-highlight text-[#111111]",
+  "Sr.": "bg-brand text-white",
+};
+CLASS_COLORS["9th"] = CLASS_COLORS["Fr."]; // also accept 9th–12th
+CLASS_COLORS["10th"] = CLASS_COLORS["So."];
+CLASS_COLORS["11th"] = CLASS_COLORS["Jr."];
+CLASS_COLORS["12th"] = CLASS_COLORS["Sr."];
+
 function athleteRow(athlete) {
   // Same text sizes as the Records tables: 12px on phones, 13px on desktop.
   const row = el("tr", "border-b border-line text-[12px] last:border-0 md:text-[13px]");
@@ -58,7 +73,8 @@ function athleteRow(athlete) {
   // Initials avatar
   const avatarCell = el("td", "py-2.5 pr-2 pl-3 md:px-4");
   const initials = `${athlete.first?.[0] ?? ""}${athlete.last?.[0] ?? ""}`.toUpperCase();
-  avatarCell.append(el("span", "flex size-8 items-center justify-center rounded-full bg-brand text-[11px] font-semibold text-white md:size-9", initials));
+  const colors = CLASS_COLORS[athlete.class] ?? CLASS_COLORS["Sr."];
+  avatarCell.append(el("span", `flex size-8 items-center justify-center rounded-full text-[11px] font-semibold ring-1 ring-fg/15 ring-inset md:size-9 ${colors}`, initials));
 
   // Name (semibold on phones, regular on desktop — like the event names in Records),
   // a yellow "Captain" badge for captains (same style as "State Record" on Records),

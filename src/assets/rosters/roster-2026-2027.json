@@ -1,6 +1,6 @@
 {
   "season": "2026-2027",
-  "updated": "2026-11-18",
+  "updated": "2026-11-22",
   "athletes": [
     {
       "first": "Mitch",
@@ -27,7 +27,7 @@
       "middle": "K",
       "last": "Anderson",
       "team": "Boys",
-      "class": "9th",
+      "class": "Fr.",
       "yearOnTeam": "1st",
       "stroke": "Free",
       "roles": [""]
@@ -260,7 +260,7 @@
       "class": "Sr.",
       "yearOnTeam": "4th",
       "stroke": "Breast",
-      "roles": [""]
+      "roles": ["Captain"]
     },
     {
       "first": "Blair",
@@ -350,7 +350,7 @@
       "class": "Sr.",
       "yearOnTeam": "3rd",
       "stroke": "IM",
-      "roles": [""]
+      "roles": ["Captain"]
     },
     {
       "first": "Colton",
