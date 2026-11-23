@@ -52,8 +52,8 @@ function seasonText(label) {
 // These stay the same in dark mode, like the school colors.
 const CLASS_COLORS = {
   "8th": "bg-white text-[#111111]",
-  "Fr.": "bg-highlight text-[#111111]",
-  "So.": "bg-highlight text-[#111111]",
+  "Fr.": "bg-highlight text-white",
+  "So.": "bg-highlight text-white",
   "Jr.": "bg-brand text-white",
   "Sr.": "bg-brand text-white",
 };
