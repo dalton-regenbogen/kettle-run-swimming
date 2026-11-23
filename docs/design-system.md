@@ -170,8 +170,7 @@ Used for Records, Roster, Meets, and Practice (the week grid below).
 
 Initials in a solid circle with 11px semibold text: `size-8` on phones, `size-9` on desktop. The color shows the
 swimmer's class (js/roster.js `CLASS_COLORS`), each with the same thin `ring-fg/15` outline so they read as one set:
-8th gray `#71717a` (white text), Fr. white (black text), So. black (white text), Jr. school orange (black text),
-Sr. school green (white text). They keep these colors in dark mode.
+8th white (black text), Fr. and So. school orange (black text), Jr. and Sr. school green (white text). They keep these colors in dark mode.
 
 ### Badges
 

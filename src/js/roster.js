@@ -47,14 +47,14 @@ function seasonText(label) {
   return label.replace("-", "–");
 }
 
-// Initials circle colors by class. All five are solid fills with the same thin outline, so they read
-// as one set: gray for 8th graders, white for freshmen, black for sophomores, school orange for juniors,
-// school green for seniors. These stay the same in dark mode, like the school colors.
+// Initials circle colors by class, all solid fills with the same thin outline so they read as one set:
+// white for 8th graders, school orange for freshmen and sophomores, school green for juniors and seniors.
+// These stay the same in dark mode, like the school colors.
 const CLASS_COLORS = {
-  "8th": "bg-[#71717a] text-white",
-  "Fr.": "bg-white text-[#111111]",
-  "So.": "bg-[#111111] text-white",
-  "Jr.": "bg-highlight text-[#111111]",
+  "8th": "bg-white text-[#111111]",
+  "Fr.": "bg-highlight text-[#111111]",
+  "So.": "bg-highlight text-[#111111]",
+  "Jr.": "bg-brand text-white",
   "Sr.": "bg-brand text-white",
 };
 CLASS_COLORS["9th"] = CLASS_COLORS["Fr."]; // also accept 9th–12th
