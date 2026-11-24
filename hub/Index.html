@@ -1,12 +1,12 @@
 <!doctype html>
 <!--
-  KR Mailer — the editor page (runs in your browser).
+  KR Swim Hub — the web page (runs in your browser). Right now it's the team email editor.
 
   Sections below, in order:
     1. Styles for the editor page itself
     2. The page layout (recipients, message, blocks, send)
     3. Script:
-       a. Talking to Code.gs (google.script.run), plus a demo mode for opening this file locally
+       a. Talking to the .gs files (google.script.run), plus a demo mode for opening this file locally
        b. THE EMAIL TEMPLATE: renderEmail() and renderText(). Change the email's look here.
        c. Templates you can start from (Weekly update, Meet reminder, Blank)
        d. The editor: drawing blocks, live preview, saving the draft, sending
@@ -19,11 +19,16 @@
     <base target="_top" />
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>KR Mailer</title>
+    <title>KR Swim Hub</title>
     <!-- Same fonts as the website (src/partials/head.html) -->
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=Inter+Tight:wght@500..700&display=swap" />
+    <!-- Two small libraries (code other people wrote, loaded from a public link like the fonts):
+         Quill is the Text block's editor and SortableJS lets you drag blocks. See section 3d. -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/quill/2.0.3/quill.core.css" />
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/quill/2.0.3/quill.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.6/Sortable.min.js"></script>
     <style>
       /* ---------- 1. Editor page styles ----------
          Copied from the website's design system (docs/design-system.md, src/css/input.css):
@@ -83,6 +88,7 @@
       }
       button, input, textarea, select { font: inherit; color: inherit; }
       p { margin: 0; }
+      [hidden] { display: none !important; } /* so hidden things stay hidden even with display set below */
       :focus-visible { outline: 2px solid var(--highlight); outline-offset: 2px; }
 
       /* Top bar: black like the site header, logo + name like the footer's top row */
@@ -184,11 +190,64 @@
       .note p, .note li { font-size: var(--size-card); line-height: 1.5; color: var(--fg-muted); }
       .note ul { margin: 2px 0 0; padding: 0; list-style: none; }
 
-      /* Content blocks: rounded-xl panels with a green label, like Join's panels */
-      .block { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px 12px; margin-bottom: 8px; }
-      .block.new-section { margin-top: 20px; }
-      .block-head { display: flex; align-items: center; gap: 2px; margin-bottom: 6px; }
-      .block-head .label { margin-right: auto; }
+      /* Content blocks: rounded-xl panels with a green label, like Join's panels.
+         Closed blocks are one line (label + summary); click one to open it. */
+      .block { border: 1px solid var(--line); border-radius: 12px; padding: 4px 6px; background: var(--surface); }
+      .block.open { padding-bottom: 12px; }
+      .block.open > :not(.block-head) { margin-left: 6px; margin-right: 6px; }
+      .block-head { display: flex; align-items: center; gap: 2px; }
+      .block.open .block-head { margin-bottom: 6px; }
+      .block-toggle {
+        flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 4px 2px;
+        border: 0; background: transparent; text-align: left; cursor: pointer;
+      }
+      .block-toggle:disabled { cursor: default; }
+      .block-toggle .label { flex: none; }
+      .block-sum { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--size-card); color: var(--fg-muted); }
+      .grip {
+        display: flex; align-items: center; justify-content: center; width: 22px; height: 26px; padding: 0;
+        border: 0; border-radius: 6px; background: transparent; color: var(--fg-subtle); cursor: grab; touch-action: none;
+      }
+      .grip:hover { background: var(--fg-5); color: var(--fg); }
+      .drag-ghost { opacity: 0.4; }
+      .icon-btn.confirm-remove { width: auto; padding: 0 8px; font-size: 11px; font-weight: 600; color: var(--fg); background: var(--fg-5); }
+
+      /* The thin "+" between blocks; taller where a new section starts, like the email. */
+      .slot { display: flex; align-items: center; justify-content: center; height: 18px; }
+      .slot.big { height: 32px; }
+      .slot.adding { display: block; height: auto; padding: 8px 0; }
+      .slot-btn {
+        width: 28px; height: 16px; padding: 0; border: 0; border-radius: 6px; background: transparent;
+        font-size: 14px; line-height: 16px; color: var(--fg-subtle); opacity: 0.6; cursor: pointer;
+      }
+      .slot-btn:hover { opacity: 1; background: var(--fg-5); color: var(--fg); }
+
+      /* The Text block's editor (Quill): a toolbar over a writing area styled like the email. */
+      .rte-toolbar {
+        display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 4px;
+        border: 1px solid var(--line); border-bottom: 0; border-radius: 8px 8px 0 0; background: var(--fg-4);
+      }
+      .rte-toolbar button {
+        border: 0; border-radius: 6px; padding: 3px 8px; background: transparent;
+        font-size: 12px; font-weight: 600; color: var(--fg-muted); cursor: pointer;
+      }
+      .rte-toolbar button:hover { background: var(--fg-5); color: var(--fg); }
+      .rte-toolbar button.ql-active { background: var(--surface); color: var(--fg); box-shadow: var(--shadow-sm); }
+      .rte-toolbar .sep { align-self: stretch; width: 1px; margin: 3px 2px; background: var(--line); }
+      .rte-link { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; border: 1px solid var(--line); border-bottom: 0; }
+      .rte-link input { flex: 1; min-width: 160px; }
+      .rte-body { border: 1px solid var(--line); border-radius: 0 0 8px 8px; background: var(--surface); }
+      .rte-body .ql-editor {
+        min-height: 72px; padding: 8px 10px; font-family: var(--font-body); font-size: 14px; line-height: 1.55; color: var(--fg);
+      }
+      .rte-body .ql-editor p, .rte-body .ql-editor ol { margin: 0 0 6px; }
+      .rte-body .ql-editor h1, .rte-body .ql-editor h2 { margin: 12px 0 2px; font-size: 15px; font-weight: 700; color: var(--accent); }
+      .rte-body .ql-editor h3, .rte-body .ql-editor h4, .rte-body .ql-editor h5, .rte-body .ql-editor h6 { margin: 8px 0 2px; font-size: 14px; font-weight: 700; }
+      .rte-body .ql-editor > :first-child { margin-top: 0; }
+      .rte-body .ql-editor a { color: var(--accent); text-decoration: underline; }
+      .rte-body .ql-editor:focus-visible { outline: none; } /* the box's border shows focus instead */
+      .rte-body:focus-within { border-color: var(--fg-subtle); }
+      .rte-body .ql-editor.ql-blank::before { left: 10px; right: 10px; font-style: normal; color: var(--fg-subtle); }
       .icon-btn {
         width: 26px; height: 24px; border: 0; border-radius: 6px; background: transparent;
         color: var(--fg-subtle); cursor: pointer;
@@ -227,7 +286,7 @@
     <header class="bar">
       <div class="brand">
         <img id="bar-logo" alt="" />
-        <h1>KR Mailer</h1>
+        <h1>KR Swim Hub</h1>
       </div>
       <div class="segmented tabs" role="group" aria-label="View">
         <button type="button" data-tab="edit" aria-pressed="true">Edit</button>
@@ -322,9 +381,9 @@
     </main>
 
     <script>
-      /* ---------- 3a. Talking to Code.gs ---------- */
+      /* ---------- 3a. Talking to the .gs files ---------- */
 
-      // Inside Apps Script, google.script.run calls a function in Code.gs and waits for the answer.
+      // Inside Apps Script, google.script.run calls a function in one of the .gs files and waits for the answer.
       // This wraps it in a Promise so the code below can say: const x = await api('getGroups').
       const LIVE = typeof google !== 'undefined' && google.script && google.script.run;
 
@@ -405,7 +464,7 @@
         line: '#e5e5e5',
         page: '#f2f2f2'
       };
-      // The phone number is filled in from the mailer's Script Properties, so it stays out of the public repo.
+      // The phone number is filled in from the hub's Script Properties, so it stays out of the public repo.
       const COACH = { name: 'Coach Dalton', title: 'Head Coach, KRHS Swim', phone: '', email: 'headcoach@kettlerunswim.org' };
       const SCHOOL = 'Kettle Run High School Swimming';
       const ADDRESS = '7403 Academic Ave, Nokesville, VA 20181';
@@ -449,10 +508,11 @@
       const P = `margin:0;font-family:${FONT};font-size:14px;line-height:1.6;color:${C.text};`;
 
       // Section heading (green) and subheading (black), used by blocks below too.
-      const heading = (text) =>
-        `<p style="margin:0;font-family:${FONT};font-size:15px;line-height:1.35;font-weight:bold;color:${C.green};">${esc(text)}</p>`;
-      const subheading = (text) =>
-        `<p style="margin:0;font-family:${FONT};font-size:14px;line-height:1.4;font-weight:bold;color:${C.ink};">${esc(text)}</p>`;
+      const HEAD = `margin:0;font-family:${FONT};font-size:15px;line-height:1.35;font-weight:bold;color:${C.green};`;
+      const SUBHEAD = `margin:0;font-family:${FONT};font-size:14px;line-height:1.4;font-weight:bold;color:${C.ink};`;
+      const LI = `margin:0 0 2px;font-family:${FONT};font-size:14px;line-height:1.5;color:${C.text};`;
+      const heading = (text) => `<p style="${HEAD}">${esc(text)}</p>`;
+      const subheading = (text) => `<p style="${SUBHEAD}">${esc(text)}</p>`;
 
       // SPACING: every gap in the email is set here, and blocks have no margins of their own.
       // The gap depends on which two pieces are next to each other, so a heading stays tied to
@@ -565,7 +625,102 @@
         </table>`;
       }
 
+      /* The Text block. The editor (Quill) saves what you wrote as a "delta": a list of pieces
+         of text, each with its formatting, e.g.
+           { insert: 'Saturday Meet' }, { insert: '\n', attributes: { header: 2 } }
+         Formatting that ends a line (heading, list) sits on the line break after it. These
+         functions turn that into the email's own styles, so only the team look ever goes out. */
+      const LINE_FORMATS = ['header', 'list'];
+
+      // The delta as lines: [{ segs: [{ text, attrs }], attrs: { header, list } }].
+      function deltaLines(delta) {
+        const out = [];
+        let segs = [];
+        ((delta && delta.ops) || []).forEach((op) => {
+          if (typeof op.insert !== 'string') return; // pictures and other extras aren't allowed
+          const attrs = op.attributes || {};
+          const chunks = op.insert.split('\n');
+          chunks.forEach((chunk, i) => {
+            if (chunk) segs.push({ text: chunk, attrs });
+            if (i < chunks.length - 1) {
+              const lineAttrs = {};
+              LINE_FORMATS.forEach((f) => { if (attrs[f]) lineAttrs[f] = attrs[f]; });
+              out.push({ segs, attrs: lineAttrs });
+              segs = [];
+            }
+          });
+        });
+        if (segs.length) out.push({ segs, attrs: {} });
+        return out;
+      }
+
+      const isBlank = (line) => !line.segs.some((s) => s.text.trim());
+      const linkify = (escaped) => escaped.replace(/https?:\/\/[^\s<]+[^\s<.,;:!?)]/g,
+        (url) => `<a href="${url}" style="color:${C.green};text-decoration:underline;">${url}</a>`);
+
+      function segHtml(s) {
+        const url = safeUrl(s.attrs.link);
+        let html = url
+          ? `<a href="${esc(url)}" style="color:${C.green};text-decoration:underline;">${esc(s.text)}</a>`
+          : linkify(esc(s.text));
+        if (s.attrs.italic) html = `<em>${html}</em>`;
+        if (s.attrs.bold) html = `<strong style="color:${C.ink};">${html}</strong>`;
+        return html;
+      }
+
+      // Heading lines, paragraphs and lists become separate pieces, so the spacing rules above
+      // apply inside a Text block too. An empty line works like a Section break.
+      function textPieces(delta) {
+        const out = [];
+        let list = null;
+        const endList = () => {
+          if (list && list.items.length) out.push({ type: 'list', html: `<${list.tag} style="margin:0;padding-left:22px;">${list.items.join('')}</${list.tag}>` });
+          list = null;
+        };
+        deltaLines(delta).forEach((line) => {
+          const html = line.segs.map(segHtml).join('');
+          if (line.attrs.list) {
+            const tag = line.attrs.list === 'ordered' ? 'ol' : 'ul';
+            if (list && list.tag !== tag) endList();
+            if (!list) list = { tag, items: [] };
+            if (!isBlank(line)) list.items.push(`<li style="${LI}">${html}</li>`);
+            return;
+          }
+          endList();
+          if (isBlank(line)) out.push({ type: 'space', html: '' });
+          else if (line.attrs.header) {
+            const big = Number(line.attrs.header) <= 2;
+            out.push({ type: big ? 'heading' : 'subheading', html: `<p style="${big ? HEAD : SUBHEAD}">${html}</p>` });
+          } else out.push({ type: 'paragraph', html: `<p style="${P}">${html}</p>` });
+        });
+        endList();
+        // Empty lines at the very start or end of a block don't add space.
+        while (out.length && out[0].type === 'space') out.shift();
+        while (out.length && out[out.length - 1].type === 'space') out.pop();
+        return out;
+      }
+
+      // The plain-text version of a Text block.
+      function textPlain(delta) {
+        const out = [];
+        let n = 0;
+        deltaLines(delta).forEach((line) => {
+          if (isBlank(line)) { n = 0; return; }
+          const t = line.segs.map((s) => {
+            const url = safeUrl(s.attrs.link);
+            return url && url !== s.text ? `${s.text} (${url.replace(/^mailto:/, '')})` : s.text;
+          }).join('');
+          n = line.attrs.list === 'ordered' ? n + 1 : 0;
+          if (line.attrs.list) out.push({ list: true, t: line.attrs.list === 'ordered' ? `${n}. ${t}` : `- ${t}` });
+          else out.push({ list: false, t: line.attrs.header && Number(line.attrs.header) <= 2 ? t.toUpperCase() : t });
+        });
+        // A blank line between paragraphs; list items stay together.
+        return out.map((x, i) => (i && !(x.list && out[i - 1].list) ? '\n' : '') + x.t).join('\n') + (out.length ? '\n' : '');
+      }
+
       const RENDER = {
+        text: (b) => textPieces(b.delta),
+
         heading: (b) => !b.text ? '' : heading(b.text),
 
         subheading: (b) => !b.text ? '' : subheading(b.text),
@@ -590,7 +745,7 @@
           const items = String(b.items || '').split('\n').filter((i) => i.trim());
           if (!items.length) return '';
           return `<ul style="margin:0;padding-left:22px;">${items.map((i) =>
-            `<li style="margin:0 0 2px;font-family:${FONT};font-size:14px;line-height:1.5;color:${C.text};">${inline(i.trim())}</li>`).join('')}</ul>`;
+            `<li style="${LI}">${inline(i.trim())}</li>`).join('')}</ul>`;
         },
 
         // A "bulletproof" button: a colored table cell with a link inside, so it still looks
@@ -733,6 +888,7 @@
 
       // The plain-text version, for email apps that don't show HTML.
       const TEXT = {
+        text: (b) => textPlain(b.delta),
         heading: (b) => b.text ? `${b.text.toUpperCase()}\n` : '',
         subheading: (b) => b.text ? `${b.text}\n` : '',
         paragraph: (b) => b.text ? `${plain(b.text)}\n` : '',
@@ -898,17 +1054,66 @@
         blank: { name: 'Blank', subject: '', preheader: '', label: '', blocks: [{ type: 'paragraph', text: '' }] }
       };
 
+      /* Older emails, drafts and the templates above use separate Heading, Subheading,
+         Paragraph and Bullet list blocks. When one is opened, neighbors like that are merged
+         into one Text block, and **bold** and [text](link) become real formatting. */
+      const OLD_TEXT_BLOCKS = ['heading', 'subheading', 'paragraph', 'list'];
+
+      function markdownOps(text) {
+        const ops = [];
+        const re = /\*\*(.+?)\*\*|\[([^\]]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)/g;
+        let last = 0;
+        let m;
+        while ((m = re.exec(text))) {
+          if (m.index > last) ops.push({ insert: text.slice(last, m.index) });
+          ops.push(m[1] !== undefined ? { insert: m[1], attributes: { bold: true } } : { insert: m[2], attributes: { link: m[3] } });
+          last = re.lastIndex;
+        }
+        if (last < text.length) ops.push({ insert: text.slice(last) });
+        return ops;
+      }
+
+      const lineOps = (text, attrs) => [...markdownOps(text), attrs ? { insert: '\n', attributes: attrs } : { insert: '\n' }];
+
+      function oldBlockOps(b) {
+        if (b.type === 'heading') return b.text ? lineOps(b.text, { header: 2 }) : [];
+        if (b.type === 'subheading') return b.text ? lineOps(b.text, { header: 3 }) : [];
+        if (b.type === 'list') return lines(b.items).flatMap((item) => lineOps(item, { list: 'bullet' }));
+        return lines(b.text).flatMap((l) => lineOps(l)); // each line of a paragraph becomes its own line
+      }
+
+      function upgradeBlocks(blocks) {
+        const out = [];
+        let text = null; // the Text block being filled
+        (blocks || []).forEach((b, i) => {
+          if (OLD_TEXT_BLOCKS.includes(b.type)) {
+            if (!text) { text = { type: 'text', delta: { ops: [] } }; out.push(text); }
+            text.delta.ops.push(...oldBlockOps(b));
+          } else if (b.type === 'space' && text && OLD_TEXT_BLOCKS.includes((blocks[i + 1] || {}).type)) {
+            text.delta.ops.push({ insert: '\n' }); // a Section break inside the text becomes an empty line
+          } else {
+            text = null;
+            out.push(b);
+          }
+        });
+        out.forEach((b) => { if (b.type === 'text' && !(b.delta && b.delta.ops && b.delta.ops.length)) b.delta = { ops: [{ insert: '\n' }] }; });
+        return out;
+      }
+
       /* ---------- 3d. The editor ---------- */
 
       const BLOCKS = {
-        heading: { label: 'Heading', fields: [{ key: 'text', placeholder: 'Section title (green)' }] },
-        subheading: { label: 'Subheading', fields: [{ key: 'text', placeholder: 'e.g. Reminders (black)' }] },
-        paragraph: { label: 'Paragraph', fields: [{ key: 'text', area: true, placeholder: 'Write here. Blank line = new paragraph. **bold**  [link text](https://…)' }] },
+        // Headings, paragraphs and lists, with a toolbar. Drawn by textEditor() below.
+        text: { label: 'Text', rich: true, fields: [] },
+        // The older one-thing blocks. Hidden from the Add buttons; upgradeBlocks() turns them into Text.
+        heading: { label: 'Heading', hidden: true, fields: [{ key: 'text' }] },
+        subheading: { label: 'Subheading', hidden: true, fields: [{ key: 'text' }] },
+        paragraph: { label: 'Paragraph', hidden: true, fields: [{ key: 'text', area: true }] },
         info: { label: 'Key info box', fields: [
           { key: 'title', label: 'Box title (optional)' },
           { key: 'rows', area: true, label: 'One per line — Label: value', placeholder: 'Date: Saturday, Nov 15\nWarm-up: 7:00 AM' }
         ] },
-        list: { label: 'Bullet list', fields: [{ key: 'items', area: true, placeholder: 'One item per line' }] },
+        list: { label: 'Bullet list', hidden: true, fields: [{ key: 'items', area: true }] },
         button: { label: 'Button', fields: [
           { key: 'label', label: 'Button text', placeholder: 'Sign up' },
           { key: 'url', label: 'Link (Drive file, form, site page…)', placeholder: 'https://…' }
@@ -987,57 +1192,251 @@
         el.style.height = el.scrollHeight + 2 + 'px';
       }
 
-      // Draws the list of blocks. Typing doesn't redraw (so you don't lose your place);
-      // only adding, moving and removing blocks do.
+      /* ---------- The block list ----------
+         Each block is closed (one line with a summary) or open for editing. Drag a block by
+         its grip to move it; the "+" between blocks adds a new one right there.
+         Typing doesn't redraw the list (so you don't lose your place); adding, moving,
+         opening and removing do. */
+
+      // A WeakSet / WeakMap remembers the block objects themselves (not their positions),
+      // so a block stays open, and keeps its editor, wherever it's dragged.
+      const openBlocks = new WeakSet();
+      const editors = new WeakMap(); // Text block → its Quill editor
+      let addAt = null; // which "+" is showing the add buttons (null = none)
+
+      const GRIP = '<svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor" aria-hidden="true"><circle cx="2" cy="3" r="1.5"/><circle cx="8" cy="3" r="1.5"/><circle cx="2" cy="8" r="1.5"/><circle cx="8" cy="8" r="1.5"/><circle cx="2" cy="13" r="1.5"/><circle cx="8" cy="13" r="1.5"/></svg>';
+
+      const canOpen = (b) => { const d = BLOCKS[b.type]; return !!d && (d.rich || d.fields.length > 0); };
+
+      // Text blocks start open; tables, buttons and the rest start closed.
+      function openTextBlocks() {
+        state.blocks.forEach((b) => { if (b.type === 'text') openBlocks.add(b); });
+      }
+
+      // The one-line summary shown on a closed block.
+      function blockSummary(b) {
+        const first = (text) => (lines(text)[0] || '');
+        if (b.type === 'text') {
+          const line = deltaLines(b.delta).find((l) => !isBlank(l));
+          return line ? line.segs.map((x) => x.text).join('') : 'Empty';
+        }
+        if (b.type === 'info') return b.title || first(b.rows);
+        if (b.type === 'button') return b.label || '';
+        if (b.type === 'results') return b.title || '';
+        if (b.type === 'upcoming') return b.name || '';
+        if (b.type === 'schedule') {
+          const days = lines(b.days).map(parseDay);
+          return days.length ? `${b.title || 'Practice Schedule'}, ${days[0].name}–${days[days.length - 1].name}` : '';
+        }
+        return '';
+      }
+
+      // True if this block starts a new section in the email (it begins with a green heading).
+      function startsSection(b, i) {
+        if (i === 0) return false;
+        if (state.blocks[i - 1].type === 'space') return true;
+        const p = pieces(b)[0];
+        return !!p && p.type === 'heading';
+      }
+
+      const addButtons = () => Object.entries(BLOCKS).filter(([, d]) => !d.hidden)
+        .map(([k, d]) => `<button type="button" class="btn btn-small" data-add="${k}">+ ${d.label}</button>`).join('');
+
+      function addBlock(type, at) {
+        const b = type === 'text' ? { type, delta: { ops: [{ insert: '\n' }] } } : { type };
+        state.blocks.splice(at, 0, b);
+        if (canOpen(b)) openBlocks.add(b);
+        addAt = null;
+        drawBlocks();
+        changed();
+        const el = $('#blocks').querySelectorAll('.block')[at];
+        if (editors.has(b)) editors.get(b).focus();
+        else if (el && el.querySelector('input, textarea')) el.querySelector('input, textarea').focus();
+      }
+
       function drawBlocks() {
         const wrap = $('#blocks');
         wrap.innerHTML = '';
         state.blocks.forEach((b, i) => {
-          const def = BLOCKS[b.type];
-          const el = document.createElement('div');
-          // The editor groups blocks the same way the email does.
-          const startsSection = i > 0 && (b.type === 'heading' || b.type === 'results' || state.blocks[i - 1].type === 'space');
-          el.className = startsSection ? 'block new-section' : 'block';
-          el.innerHTML = `<div class="block-head">
-            <span class="label">${def.label}</span>
+          wrap.appendChild(slotEl(i, startsSection(b, i)));
+          wrap.appendChild(blockEl(b, i));
+        });
+        wrap.querySelectorAll('textarea').forEach(autosize);
+      }
+
+      // The thin "+" above block i. Clicking it shows the add buttons right there.
+      function slotEl(i, big) {
+        const el = document.createElement('div');
+        if (addAt === i) {
+          el.className = 'slot adding';
+          el.innerHTML = `<div class="add">${addButtons()}<button type="button" class="btn btn-small" data-cancel>Cancel</button></div>`;
+          el.querySelectorAll('[data-add]').forEach((btn) => btn.addEventListener('click', () => addBlock(btn.dataset.add, i)));
+          el.querySelector('[data-cancel]').addEventListener('click', () => { addAt = null; drawBlocks(); });
+        } else {
+          el.className = big ? 'slot big' : 'slot';
+          el.innerHTML = '<button type="button" class="slot-btn" title="Add a block here" aria-label="Add a block here">+</button>';
+          el.firstChild.addEventListener('click', () => { addAt = i; drawBlocks(); });
+        }
+        return el;
+      }
+
+      function blockEl(b, i) {
+        const def = BLOCKS[b.type] || { label: b.type, fields: [] };
+        const openable = canOpen(b);
+        const open = openable && openBlocks.has(b);
+        const el = document.createElement('div');
+        el.className = open ? 'block open' : 'block';
+        el.innerHTML = `<div class="block-head">
+            <button type="button" class="grip" title="Drag to move" aria-label="Drag to move">${GRIP}</button>
+            <button type="button" class="block-toggle" ${openable ? `aria-expanded="${open}" title="${open ? 'Close' : 'Open to edit'}"` : 'disabled'}>
+              <span class="label">${def.label}</span><span class="block-sum"></span>
+            </button>
             <button type="button" class="icon-btn" data-move="-1" title="Move up" aria-label="Move up">↑</button>
             <button type="button" class="icon-btn" data-move="1" title="Move down" aria-label="Move down">↓</button>
             <button type="button" class="icon-btn" data-remove title="Remove" aria-label="Remove">✕</button>
           </div>`;
-          def.fields.forEach((f) => {
-            if (f.label) {
-              const l = document.createElement('span');
-              l.className = 'field-label';
-              l.textContent = f.label;
-              el.appendChild(l);
-            }
-            const input = document.createElement(f.area ? 'textarea' : 'input');
-            if (!f.area) input.type = 'text';
-            input.placeholder = f.placeholder || '';
-            input.value = b[f.key] || '';
-            input.setAttribute('aria-label', `${def.label} ${f.label || f.key}`);
-            input.addEventListener('input', () => {
-              b[f.key] = input.value;
-              if (f.area) autosize(input);
-              changed();
-            });
-            el.appendChild(input);
-          });
-          el.querySelectorAll('[data-move]').forEach((btn) => btn.addEventListener('click', () => {
-            const j = i + Number(btn.dataset.move);
-            if (j < 0 || j >= state.blocks.length) return;
-            [state.blocks[i], state.blocks[j]] = [state.blocks[j], state.blocks[i]];
-            drawBlocks();
-            changed();
-          }));
-          el.querySelector('[data-remove]').addEventListener('click', () => {
-            state.blocks.splice(i, 1);
-            drawBlocks();
-            changed();
-          });
-          wrap.appendChild(el);
+        el.querySelector('.block-sum').textContent = open ? '' : blockSummary(b);
+
+        if (openable) el.querySelector('.block-toggle').addEventListener('click', () => {
+          if (openBlocks.has(b)) openBlocks.delete(b); else openBlocks.add(b);
+          drawBlocks();
         });
-        wrap.querySelectorAll('textarea').forEach(autosize);
+        el.querySelectorAll('[data-move]').forEach((btn) => btn.addEventListener('click', () => {
+          const j = i + Number(btn.dataset.move);
+          if (j < 0 || j >= state.blocks.length) return;
+          [state.blocks[i], state.blocks[j]] = [state.blocks[j], state.blocks[i]];
+          drawBlocks();
+          changed();
+        }));
+        // Removing takes two clicks, since a Text block can hold a lot.
+        const remove = el.querySelector('[data-remove]');
+        remove.addEventListener('click', () => {
+          if (!remove.classList.contains('confirm-remove')) {
+            remove.classList.add('confirm-remove');
+            remove.textContent = 'Remove?';
+            setTimeout(() => { remove.classList.remove('confirm-remove'); remove.textContent = '✕'; }, 3000);
+            return;
+          }
+          state.blocks.splice(i, 1);
+          drawBlocks();
+          changed();
+        });
+
+        if (!open) return el;
+        if (def.rich) {
+          el.appendChild(textEditor(b));
+          return el;
+        }
+        def.fields.forEach((f) => {
+          if (f.label) {
+            const l = document.createElement('span');
+            l.className = 'field-label';
+            l.textContent = f.label;
+            el.appendChild(l);
+          }
+          const input = document.createElement(f.area ? 'textarea' : 'input');
+          if (!f.area) input.type = 'text';
+          input.placeholder = f.placeholder || '';
+          input.value = b[f.key] || '';
+          input.setAttribute('aria-label', `${def.label} ${f.label || f.key}`);
+          input.addEventListener('input', () => {
+            b[f.key] = input.value;
+            if (f.area) autosize(input);
+            changed();
+          });
+          el.appendChild(input);
+        });
+        return el;
+      }
+
+      // Only these kinds of formatting are allowed in a Text block. Anything else, including
+      // fonts, sizes and colors pasted from Google Docs or another email, is dropped.
+      const TEXT_FORMATS = ['bold', 'italic', 'link', 'header', 'list'];
+
+      // "kettlerunswim.org" → "https://kettlerunswim.org"; "a@b.com" → "mailto:a@b.com".
+      function linkAddress(v) {
+        v = String(v || '').trim();
+        if (/^(https?:\/\/|mailto:)/i.test(v)) return v;
+        if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return `mailto:${v}`;
+        // Careful: Apps Script treats "//" inside a `backtick string` as a comment and cuts off the
+        // rest of the line, which breaks the whole page. Plain quotes, like here, are safe.
+        if (/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(v)) return 'https://' + v;
+        return '';
+      }
+
+      function textEditor(b) {
+        const box = document.createElement('div');
+        box.className = 'rte';
+        if (!window.Quill) {
+          box.innerHTML = '<p class="small">The text editor couldn’t load. Check the internet connection, then reload the page.</p>';
+          return box;
+        }
+        box.innerHTML = `<div class="rte-toolbar" role="toolbar" aria-label="Formatting">
+            <button type="button" class="ql-header" value="2" title="Green section heading">Heading</button>
+            <button type="button" class="ql-header" value="3" title="Black subheading">Subheading</button>
+            <span class="sep"></span>
+            <button type="button" class="ql-bold" title="Bold (⌘B)" aria-label="Bold"><b>B</b></button>
+            <button type="button" class="ql-italic" title="Italic (⌘I)" aria-label="Italic"><i>I</i></button>
+            <button type="button" class="rte-link-btn" title="Link the selected words">Link</button>
+            <span class="sep"></span>
+            <button type="button" class="ql-list" value="bullet" title="Bullet list">• List</button>
+            <button type="button" class="ql-list" value="ordered" title="Numbered list">1. List</button>
+          </div>
+          <div class="rte-link" hidden>
+            <span class="small rte-hint"></span>
+            <input type="text" placeholder="Web address or email" aria-label="Link address" />
+            <button type="button" class="btn btn-small" data-apply>Add link</button>
+            <button type="button" class="btn btn-small" data-unlink>Remove link</button>
+          </div>
+          <div class="rte-body"></div>`;
+
+        const quill = new Quill(box.querySelector('.rte-body'), {
+          formats: TEXT_FORMATS,
+          modules: { toolbar: box.querySelector('.rte-toolbar') },
+          placeholder: 'Write here. Select words to bold them or add a link. An empty line starts a new section.'
+        });
+        quill.setContents(b.delta || { ops: [] }, 'silent');
+        quill.history.clear(); // so ⌘Z doesn't undo the loading
+        quill.on('text-change', () => {
+          b.delta = quill.getContents();
+          changed();
+        });
+        editors.set(b, quill);
+
+        // Links: select words, click Link, type the address.
+        const bar = box.querySelector('.rte-link');
+        const hint = bar.querySelector('.rte-hint');
+        const input = bar.querySelector('input');
+        let range = null;
+        const closeBar = () => { bar.hidden = true; };
+        box.querySelector('.rte-link-btn').addEventListener('click', () => {
+          range = quill.getSelection(true);
+          const picked = range && range.length > 0;
+          hint.textContent = picked ? '' : 'Select the words to turn into a link first.';
+          hint.hidden = picked;
+          [input, ...bar.querySelectorAll('button')].forEach((el) => (el.hidden = !picked));
+          input.value = picked ? (quill.getFormat(range).link || '').replace(/^mailto:/, '') : '';
+          bar.hidden = false;
+          if (picked) input.focus();
+          else setTimeout(closeBar, 2500);
+        });
+        const apply = () => {
+          const url = linkAddress(input.value);
+          if (!url) { input.focus(); return; }
+          quill.formatText(range.index, range.length, 'link', url, 'user');
+          quill.setSelection(range.index + range.length, 0);
+          closeBar();
+        };
+        bar.querySelector('[data-apply]').addEventListener('click', apply);
+        bar.querySelector('[data-unlink]').addEventListener('click', () => {
+          quill.formatText(range.index, range.length, 'link', false, 'user');
+          closeBar();
+        });
+        input.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') { e.preventDefault(); apply(); }
+          if (e.key === 'Escape') closeBar();
+        });
+        return box;
       }
 
       function drawMessageFields() {
@@ -1073,7 +1472,7 @@
           b.setAttribute('aria-pressed', String(b.dataset.audience === state.audience)));
       }
 
-      async function reloadContacts() {
+      async function reloadRoster() {
         allGroups = await api('getGroups');
         state.groups = state.groups.filter((g) => allGroups.includes(g));
         drawGroups();
@@ -1103,7 +1502,7 @@
           drawSummary();
         } catch (e) {
           if (mine !== audienceRequest) return;
-          $('#summary').innerHTML = `<div class="note"><strong>Couldn’t read the contacts</strong><p>${esc(e.message)}</p>
+          $('#summary').innerHTML = `<div class="note"><strong>Couldn’t read the roster</strong><p>${esc(e.message)}</p>
             <div class="row"><button type="button" class="btn btn-small" id="retry-count">Try again</button></div></div>`;
           $('#retry-count').addEventListener('click', loadAudience);
         }
@@ -1113,15 +1512,15 @@
         const a = audienceInfo;
         const fam = a.familyCount === 1 ? 'family' : 'families';
         let html = `<div class="summary-line"><p><strong>${a.familyCount} ${fam}</strong>, ${a.addressCount} addresses</p>
-            <button type="button" class="btn btn-small" id="refresh">Reload contacts</button></div>
+            <button type="button" class="btn btn-small" id="refresh">Reload roster</button></div>
           <details><summary>Show list</summary><ul>${a.families.map((f) => `<li>${esc(f)}</li>`).join('')}</ul></details>`;
         if (a.skipped.length) {
           html += `<div class="note"><strong>${a.skipped.length} skipped</strong>
             <ul>${a.skipped.map((s) => `<li>Row ${s.row}, ${esc(s.name)}: ${esc(s.reason)}</li>`).join('')}</ul>
-            <p>Fix these in the Contacts tab, then Reload contacts.</p></div>`;
+            <p>Fix these in the Roster tab, then Reload roster.</p></div>`;
         }
         $('#summary').innerHTML = html;
-        $('#refresh').addEventListener('click', reloadContacts);
+        $('#refresh').addEventListener('click', reloadRoster);
         $('#send').textContent = `Send to ${a.familyCount} ${fam}`;
         $('#send').disabled = !a.familyCount;
       }
@@ -1147,7 +1546,8 @@
         const t = key.startsWith('past:')
           ? JSON.parse(pastEmails[key.slice(5)].content)
           : JSON.parse(JSON.stringify(TEMPLATES[key]));
-        Object.assign(state, { subject: t.subject, preheader: t.preheader, title: t.title || '', label: t.label, cheer: t.cheer ?? 'Go Cougars!', blocks: t.blocks, lastSent: null });
+        Object.assign(state, { subject: t.subject, preheader: t.preheader, title: t.title || '', label: t.label, cheer: t.cheer ?? 'Go Cougars!', blocks: upgradeBlocks(t.blocks), lastSent: null });
+        openTextBlocks();
         drawMessageFields();
         drawBlocks();
         changed();
@@ -1159,7 +1559,7 @@
         el.textContent = text;
       }
 
-      const DEMO_NOTE = 'Demo mode: nothing was sent. To send for real, open the mailer from its Google web address.';
+      const DEMO_NOTE = 'Demo mode: nothing was sent. To send for real, open the hub from its Google web address.';
 
       async function sendTest() {
         if (!LIVE) return showResult(DEMO_NOTE, false);
@@ -1221,7 +1621,7 @@
         $('#bar-logo').src = LIVE ? `${SITE_URL}/assets/kr-logo-tight.svg` : '../src/assets/kr-logo-tight.svg';
         // Fill the template picker and the "add block" buttons.
         drawTemplatePicker();
-        $('#add').innerHTML = Object.entries(BLOCKS).map(([k, b]) => `<button type="button" class="btn btn-small" data-add="${k}">+ ${b.label}</button>`).join('');
+        $('#add').innerHTML = addButtons();
 
         // Wire up the buttons and fields.
         document.querySelectorAll('[data-field]').forEach((el) => el.addEventListener('input', () => {
@@ -1229,14 +1629,19 @@
           changed();
         }));
         $('#test-to').addEventListener('input', (e) => { state.testTo = e.target.value; save(); });
-        document.querySelectorAll('[data-add]').forEach((btn) => btn.addEventListener('click', () => {
-          state.blocks.push({ type: btn.dataset.add });
-          drawBlocks();
-          changed();
-          const last = $('#blocks').lastElementChild;
-          const field = last && last.querySelector('input, textarea');
-          if (field) field.focus();
-        }));
+        $('#add').querySelectorAll('[data-add]').forEach((btn) => btn.addEventListener('click', () => addBlock(btn.dataset.add, state.blocks.length)));
+
+        // Drag to reorder (SortableJS). Only the grip starts a drag, so scrolling on a phone still works.
+        if (window.Sortable) Sortable.create($('#blocks'), {
+          handle: '.grip', draggable: '.block', animation: 150, ghostClass: 'drag-ghost',
+          onEnd: (e) => {
+            if (e.oldDraggableIndex === e.newDraggableIndex) return;
+            const [moved] = state.blocks.splice(e.oldDraggableIndex, 1);
+            state.blocks.splice(e.newDraggableIndex, 0, moved);
+            drawBlocks();
+            changed();
+          }
+        });
         document.querySelectorAll('[data-audience]').forEach((btn) => btn.addEventListener('click', () => {
           state.audience = btn.dataset.audience;
           drawGroups();
@@ -1270,13 +1675,15 @@
           document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-pressed', String(b === btn)));
         }));
 
-        // Load the saved draft (or start from the weekly template), then the contacts.
+        // Load the saved draft (or start from the weekly template), then the roster.
         try {
           const [draft, me, groups, phone] = await Promise.all([api('loadDraft'), api('getMyEmail'), api('getGroups'), api('getPhone')]);
           COACH.phone = phone || '';
           allGroups = groups;
           if (draft) Object.assign(state, JSON.parse(draft));
           else Object.assign(state, JSON.parse(JSON.stringify(TEMPLATES.weekly)));
+          state.blocks = upgradeBlocks(state.blocks);
+          openTextBlocks();
           if (!state.testTo) state.testTo = me;
           state.groups = state.groups.filter((g) => allGroups.includes(g));
           setStatus(draft ? 'Draft loaded' : 'Ready');
