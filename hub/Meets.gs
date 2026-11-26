@@ -33,8 +33,13 @@
 const SITE = 'https://kettlerunswim.org';
 const TIME_ZONE = 'America/New_York'; // "today" for deadlines, whatever the project's setting says
 
-// The choices for "1st choice" and "2nd choice" (same names as the entries tab).
+// The choices for "1st choice" and "2nd choice" (same names as the entries tab), plus a way to
+// say "put me anywhere". Both picks are required once a swimmer answers Yes.
 const INDIVIDUAL_EVENTS = ['200 Free', '200 IM', '50 Free', '100 Fly', '100 Free', '500 Free', '100 Back', '100 Breast'];
+const NO_PREFERENCE = "I don't care";
+const EVENT_CHOICES = [...INDIVIDUAL_EVENTS, NO_PREFERENCE];
+const REQUESTS_PAGE_TITLE = 'Event requests';
+const REQUESTS_PAGE_HELP = `Pick two events you'd like to swim, or "${NO_PREFERENCE}". Coach makes the final lineup, but tries to give everyone their requests.`;
 
 // Question titles. The answer tabs use these as column headers and the hub finds answers by
 // them, so reword one only before Set up season (forms already made keep their old wording).
@@ -194,11 +199,10 @@ function makeAvailabilityForm_(meet, folder) {
   const swimmer = form.addListItem().setTitle(Q.swimmer).setRequired(true);
   const canSwim = form.addMultipleChoiceItem().setTitle(Q.canSwim).setRequired(true);
   form.addParagraphTextItem().setTitle(Q.notes);
-  const requests = form.addPageBreakItem().setTitle('Event requests')
-    .setHelpText('Optional. Coach makes the final lineup, but tries to give everyone their requests.');
-  form.addListItem().setTitle(Q.first).setChoiceValues(INDIVIDUAL_EVENTS);
-  form.addListItem().setTitle(Q.second).setChoiceValues(INDIVIDUAL_EVENTS);
-  // Yes → the event requests page. No → done.
+  // Yes → the event requests page (both picks required). No → done, no events asked.
+  const requests = form.addPageBreakItem().setTitle(REQUESTS_PAGE_TITLE).setHelpText(REQUESTS_PAGE_HELP);
+  form.addListItem().setTitle(Q.first).setChoiceValues(EVENT_CHOICES).setRequired(true);
+  form.addListItem().setTitle(Q.second).setChoiceValues(EVENT_CHOICES).setRequired(true);
   canSwim.setChoices([canSwim.createChoice('Yes', requests), canSwim.createChoice('No', FormApp.PageNavigationType.SUBMIT)]);
 
   return finishForm_(form, meet, 'availability', swimmer, folder);
@@ -353,6 +357,7 @@ function syncForms_() {
       if (form.getTitle() !== formTitle_(meet, kind)) form.setTitle(formTitle_(meet, kind));
       const description = kind === 'availability' ? availabilityDescription_(meet) : signOutDescription_(meet);
       if (form.getDescription() !== description) form.setDescription(description);
+      if (kind === 'availability') updateEventQuestions_(form);
       setChoices_(form.getItemById(forms[kind].swimmerItem), swimmers);
       if (!form.isAcceptingResponses()) form.setAcceptingResponses(true);
       open.push(formTitle_(meet, kind));
@@ -366,6 +371,25 @@ function syncForms_() {
   else props.deleteProperty(NEXT_OPEN_PROPERTY);
 
   return `${swimmers.length} swimmers in the forms.\nOpen now:\n${open.join('\n') || '(none)'}`;
+}
+
+/*
+  Brings an availability form's event questions up to date (forms made before a change get it
+  too): both picks required, the current event list plus "I don't care", and the page's help text.
+  Only changes what's different, so it's quick when nothing changed.
+*/
+function updateEventQuestions_(form) {
+  form.getItems().forEach(item => {
+    if (item.getType() === FormApp.ItemType.PAGE_BREAK && item.getTitle() === REQUESTS_PAGE_TITLE) {
+      const page = item.asPageBreakItem();
+      if (page.getHelpText() !== REQUESTS_PAGE_HELP) page.setHelpText(REQUESTS_PAGE_HELP);
+    }
+    if (item.getType() === FormApp.ItemType.LIST && [Q.first, Q.second].includes(item.getTitle())) {
+      const list = item.asListItem();
+      if (list.getChoices().map(c => c.getValue()).join('|') !== EVENT_CHOICES.join('|')) list.setChoiceValues(EVENT_CHOICES);
+      if (!list.isRequired()) list.setRequired(true);
+    }
+  });
 }
 
 function closedMessage_(meet, kind) {

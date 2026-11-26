@@ -118,7 +118,7 @@ answer for the wrong meet, and there's still nothing to copy or rename each week
 
 | Form | For | Asks | Open until |
 |---|---|---|---|
-| **Meet #1 Availability · Fri, Dec 4** | every meet | Swimmer, can you swim (Yes → 1st and 2nd choice event), anything Coach should know | two days before (a Friday meet closes Wednesday night) |
+| **Meet #1 Availability · Fri, Dec 4** | every meet | Swimmer, can you swim, anything Coach should know. Yes → a second page with 1st and 2nd choice event, both required ("I don't care" is a choice) | two days before (a Friday meet closes Wednesday night) |
 | **Meet #1 Sign-out · Fri, Dec 4** | meets **not at the WARF** | Swimmer(s) (siblings: check each), who consents, released to, acknowledgement | the end of meet day |
 
 - The forms live in one Drive folder, **KR Swim Hub forms 2026-2027**.
@@ -127,6 +127,8 @@ answer for the wrong meet, and there's still nothing to copy or rename each week
 - **Newest answer counts.** A swimmer whose plans change fills in the form again.
 
 **Every night (around 12–1 AM)** the hub:
+- keeps every open form's questions current (a change to the event list or wording in `Meets.gs`
+  reaches forms already made).
 - refreshes the swimmer list on every open form: **Active** Roster swimmers, as "Last, First".
   Rows tagged `staff` (you, coaches) are left out. New swimmer? Add them to the Roster; they're
   in the forms the next morning (or use **Meets → Update forms now**).
@@ -140,10 +142,11 @@ works out each meet's name ("Meet #3", "Districts"), its deadline and whether it
 and the hub reads those. Change a meet in `src/assets/meets/meets-YYYY-YYYY.json`, push, and the
 forms follow that night. (A meet whose date changes gets new forms; the old date's forms close.)
 
-**On the website:** every upcoming meet on the Meet Schedule (and the home page's Next meet) gets
+**On the website:** the Meet Schedule has a **Meet forms** card above the schedule with the next two
+meets that have forms open, and the home page's Next meet shows the same. Each meet lists
 **Availability** (until its deadline), **Sign-out** (away from the WARF) and **Volunteer** (when the
-meet has a SignUpGenius link: add `"volunteers": "https://…"` to that meet). Share the schedule
-page once, or post a single meet's form link in the group chat.
+meet has a SignUpGenius link: add `"volunteers": "https://…"` to that meet), each labeled with who
+it's for. Share the schedule page once, or post a single meet's form link in the group chat.
 
 ### Set up the season (once a year)
 

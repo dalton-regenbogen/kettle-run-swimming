@@ -181,6 +181,15 @@ function joinCard(season, items, today, practiceWeeks) {
   );
 }
 
+// The next meet's open forms as rows under its details, or null when none are open.
+function nextMeetForms(meet, today) {
+  const open = openForms(meet, today);
+  if (!open) return null;
+  const choices = formChoices(open);
+  choices.classList.add("mt-3");
+  return choices;
+}
+
 // In season: this week's practices, the latest result, and the next meet (in that order).
 function thisWeekCard(today, meets, practiceWeeks) {
   // This week = Monday through Sunday around today.
@@ -237,7 +246,7 @@ function thisWeekCard(today, meets, practiceWeeks) {
         mainLine(next.type),
         grayLine(isChampionship(next) ? opponentNames(next) : `vs ${opponentNames(next)}`),
         grayLine(`${next.homeAway} at ${next.locationFull}`),
-        meetFormLinks(next, today, "mt-1.5"), // Availability / Sign-out / Volunteer (js/meet-forms.js)
+        nextMeetForms(next, today), // Availability / Sign-out / Volunteer rows (js/meet-forms.js)
       ].filter(Boolean)
     : [grayLine("No more meets this season.")];
 
