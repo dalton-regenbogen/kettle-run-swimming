@@ -91,6 +91,7 @@ function setupSeason() {
   if (!props.getProperty(FOLDER_PROPERTY)) props.setProperty(FOLDER_PROPERTY, DriveApp.createFolder(formsFolderName_(season)).getId());
 
   setupRoster_(); // makes sure the Roster has its Team column
+  SpreadsheetApp.getActive().toast('Making every meet\'s forms. This takes a few minutes; a box with the website links appears when it\'s done.', 'KR Swim Hub', 300);
   ensureMeetForms_();
   syncForms_();
   installNightly_();
@@ -125,29 +126,45 @@ function ensureMeetForms_() {
   const folderId = props.getProperty(FOLDER_PROPERTY);
   if (!folderId) throw new Error('No forms folder yet. Use KR Hub → Meets → Set up season first.');
   const folder = DriveApp.getFolderById(folderId);
+  cleanUpUnfinishedForms_(folder);
   const today = todayISO_();
   const made = [];
 
-  fetchSeason_().meets.filter(m => !m.status && today <= m.date).forEach(meet => {
+  // Saves one finished form right away.
+  const save = (meet, kind, saved) => {
     const all = getMeetForms_();
-    const forms = all[meet.date] || {};
-    let changed = false;
-    if (!forms.availability && today <= meet.availabilityCloses) {
-      forms.availability = makeAvailabilityForm_(meet, folder);
-      made.push(formTitle_(meet, 'availability'));
-      changed = true;
-    }
-    if (!forms.signOut && meet.signOut) {
-      forms.signOut = makeSignOutForm_(meet, folder);
-      made.push(formTitle_(meet, 'signOut'));
-      changed = true;
-    }
-    if (changed) {
-      all[meet.date] = forms;
-      props.setProperty(FORMS_PROPERTY, JSON.stringify(all));
-    }
+    all[meet.date] = { ...(all[meet.date] || {}), [kind]: saved };
+    props.setProperty(FORMS_PROPERTY, JSON.stringify(all));
+    made.push(formTitle_(meet, kind));
+  };
+
+  fetchSeason_().meets.filter(m => !m.status && today <= m.date).forEach(meet => {
+    const forms = getMeetForms_()[meet.date] || {};
+    if (!forms.availability && today <= meet.availabilityCloses) save(meet, 'availability', makeAvailabilityForm_(meet, folder));
+    if (!forms.signOut && meet.signOut) save(meet, 'signOut', makeSignOutForm_(meet, folder));
   });
   return made;
+}
+
+/*
+  If a run was cut short (an error, or Google's time limit) after making a form but before
+  saving it, that form sits in the folder unknown to the hub. This finds such forms, and if
+  nobody has answered them, unlinks and deletes their answers tab and moves the form to the
+  trash (Drive keeps trash for 30 days). A form with answers is never touched.
+*/
+function cleanUpUnfinishedForms_(folder) {
+  const known = new Set(Object.values(getMeetForms_()).flatMap(forms => Object.values(forms).map(saved => saved.id)));
+  const files = folder.getFilesByType(MimeType.GOOGLE_FORMS);
+  while (files.hasNext()) {
+    const file = files.next();
+    if (known.has(file.getId())) continue;
+    const form = FormApp.openById(file.getId());
+    if (form.getResponses().length) continue;
+    const tab = answersTabFor_(file.getId());
+    form.removeDestination();
+    if (tab) SpreadsheetApp.getActive().deleteSheet(tab);
+    file.setTrashed(true);
+  }
 }
 
 // "Meet #1 Availability · Fri, Dec 4"
@@ -275,6 +292,11 @@ function formsJson_() {
 
 // Meets → Show website links (also shown at the end of Set up season).
 function showFormsJson() {
+  if (!Object.keys(getMeetForms_()).length) {
+    const ui = SpreadsheetApp.getUi();
+    return ui.alert('No meet forms yet',
+      'Run KR Hub → Meets → Set up season. If it stopped with an error, send the message to Claude.', ui.ButtonSet.OK);
+  }
   const json = formsJson_();
   const html = HtmlService.createHtmlOutput(
     '<p style="font:13px sans-serif">Put this in the repo as <b>src/assets/data/forms.json</b> and push ' +
@@ -360,18 +382,32 @@ function closeAllForms_(message) {
   }));
 }
 
+/*
+  Replaces a dropdown's or checkbox list's choices. Works with both kinds of question object
+  Apps Script hands out: a plain "Item" (from form.getItemById, which must be turned into a
+  ListItem or CheckboxItem with asListItem()/asCheckboxItem() first), or a question that's
+  already a ListItem/CheckboxItem (from form.addListItem(), which has setChoiceValues itself).
+*/
 function setChoices_(item, values) {
   if (!values.length) return; // a list can't be empty; leave it as it was
-  if (item.getType() === FormApp.ItemType.CHECKBOX) item.asCheckboxItem().setChoiceValues(values);
-  else item.asListItem().setChoiceValues(values);
+  let question = item;
+  if (typeof item.setChoiceValues !== 'function') {
+    question = item.getType() === FormApp.ItemType.CHECKBOX ? item.asCheckboxItem() : item.asListItem();
+  }
+  question.setChoiceValues(values);
 }
 
 // Active swimmers (not staff) as "Allen, Mckenzie", sorted by last name, like the entries and Team Manager.
+// Read once per run (Set up season fills many forms; the Roster doesn't change meanwhile).
+let rosterNamesThisRun_ = null;
 function rosterNames_() {
-  return readRoster_()
-    .filter(c => c.active && !c.staff && c.first && c.lastName)
-    .map(c => `${c.lastName}, ${c.first}`)
-    .sort((a, b) => a.localeCompare(b));
+  if (!rosterNamesThisRun_) {
+    rosterNamesThisRun_ = readRoster_()
+      .filter(c => c.active && !c.staff && c.first && c.lastName)
+      .map(c => `${c.lastName}, ${c.first}`)
+      .sort((a, b) => a.localeCompare(b));
+  }
+  return rosterNamesThisRun_;
 }
 
 // The newest season from the website: { season: "2026-2027", meets: [...] }, each meet with
