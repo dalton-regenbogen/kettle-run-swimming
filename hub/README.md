@@ -5,8 +5,8 @@ the **Roster** (one row per swimmer) and the parts that use it:
 
 - **Mail**: team emails written from blocks with a live preview, sent **one email per family**
   (swimmer + parents together) from headcoach@kettlerunswim.org.
-- **Meets**: two season-long forms (availability + event requests, and parent sign-outs) that
-  update themselves every night. Coming next: a tab per meet for entries, and bus roll call.
+- **Meets**: a Google Form per meet (availability + event requests, and parent sign-outs for away
+  meets) that the hub makes and keeps up to date, and a tab per meet for entries. Coming next: bus roll call.
 
 It lives in Google, not on the website. These files are the saved copy; the running copy is in
 the **KR Swim Hub** Sheet → Extensions → Apps Script. After changing a file here, paste it there.
@@ -16,7 +16,7 @@ the **KR Swim Hub** Sheet → Extensions → Apps Script. After changing a file 
 | `Hub.gs` | The KR Hub menu, opening the web page, Set up tabs, small shared helpers | Google's computers |
 | `Roster.gs` | Lays out the Roster tab and reads swimmers from it (plus the automatic groups) | Google's computers |
 | `Mail.gs` | Works out families, sends through the Gmail API, writes the Log and Sent emails tabs | Google's computers |
-| `Meets.gs` | Makes the season's availability and sign-out forms and updates their lists every night | Google's computers |
+| `Meets.gs` | Each meet's availability and sign-out forms (kept up to date every night), a tab per meet, the "no answer" group | Google's computers |
 | `Index.html` | The web page (now the email editor) **and the email design** (`renderEmail`) | Your browser |
 
 **How the `.gs` files fit together:** Apps Script treats every `.gs` file in a project as one big
@@ -105,47 +105,89 @@ left, so anything added on the right never shifts it.
 
 - **Private info stays in the Sheet.** Medical, birthdates, addresses and phones never go in this repo (it's public).
 - **Siblings:** give them the same parent emails and they get one shared email.
-- **Coaches, AD, boosters:** leave the swimmer columns blank, put their email in Best Email, tag `staff`.
+- **You, coaches, AD, boosters:** tag the row `staff` in Groups. Staff get team emails but never appear
+  in the meet forms or meet tabs, and never get the automatic groups (`missing forms`, `seniors`, `no answer`).
+  The swimmer name columns can hold your name or stay blank (then put the email in Best Email).
 - **Missing forms:** pick the `missing forms` group to email only the families who still owe a form. It disappears once every box is ticked.
 - **Older sheets:** a single "Parent Emails" column (comma list) still works. Set up tabs adds the new columns on the right without moving anything.
 
-## Meets: the season forms
+## Meets: a form per meet
 
-Two Google Forms cover the whole season, so there's nothing to copy or rename each week.
+Every meet gets its own forms, made by the hub. Each form is about one meet only, so nobody can
+answer for the wrong meet, and there's still nothing to copy or rename each week.
 
-| Form | Who | Asks | Answers go to |
+| Form | For | Asks | Open until |
 |---|---|---|---|
-| **KR Swim · Meet Availability** | Swimmers | Name, meet, can you swim (Yes → 1st and 2nd choice event), notes | **Availability answers** tab |
-| **KR Swim · Athlete Sign-out** | Parents | Swimmer(s), meet(s), who consents, released to, when, acknowledgement | **Sign-out answers** tab |
+| **Meet #1 Availability · Fri, Dec 4** | every meet | Swimmer, can you swim (Yes → 1st and 2nd choice event), anything Coach should know | two days before (a Friday meet closes Wednesday night) |
+| **Meet #1 Sign-out · Fri, Dec 4** | meets **not at the WARF** | Swimmer(s) (siblings: check each), who consents, released to, acknowledgement | the end of meet day |
 
-**Every night (around 12–1 AM)** the hub updates both forms:
-- Swimmer lists = every **Active** swimmer on the Roster, as "Last, First". New swimmer? Add them to the Roster; they're in the forms the next morning (or use **Meets → Update forms now**).
-- Availability's meet list = meets still taking answers. A meet drops off two days before (a Friday meet closes Wednesday night).
-- Sign-out's meet list = meets **not at the WARF**, until meet day. Parents can check several meets at once.
-- Canceled or postponed meets never appear. With nothing open, a form says it's closed.
+- The forms live in one Drive folder, **KR Swim Hub forms 2026-2027**.
+- Each saves its answers into its own **hidden** tab here ("Meet #1 · Availability answers").
+  You don't need to open them: the meet's tab shows the answers. (To look anyway: View → Hidden sheets.)
+- **Newest answer counts.** A swimmer whose plans change fills in the form again.
+
+**Every night (around 12–1 AM)** the hub:
+- refreshes the swimmer list on every open form: **Active** Roster swimmers, as "Last, First".
+  Rows tagged `staff` (you, coaches) are left out. New swimmer? Add them to the Roster; they're
+  in the forms the next morning (or use **Meets → Update forms now**).
+- closes forms on their dates, with a note saying why (deadline passed, meet over, canceled).
+- makes forms for a meet that's new on the schedule, and **emails you** to update the website
+  links (**Meets → Show website links**, then into `src/assets/data/forms.json`).
+- makes the meet's tab the night its availability closes (below).
 
 **Where the meets come from:** the website's meet file. The website's build (`scripts/data.mjs`)
-works out each meet's name ("Meet #3", "Districts"), how it's listed in the forms, its deadline
-and whether it needs sign-outs, and the hub reads those. Change a meet in
-`src/assets/meets/meets-YYYY-YYYY.json`, push, and the forms follow that night.
+works out each meet's name ("Meet #3", "Districts"), its deadline and whether it needs a sign-out,
+and the hub reads those. Change a meet in `src/assets/meets/meets-YYYY-YYYY.json`, push, and the
+forms follow that night. (A meet whose date changes gets new forms; the old date's forms close.)
 
 **On the website:** every upcoming meet on the Meet Schedule (and the home page's Next meet) gets
 **Availability** (until its deadline), **Sign-out** (away from the WARF) and **Volunteer** (when the
-meet has a SignUpGenius link: add `"volunteers": "https://…"` to that meet). The form links open
-with the meet already picked. You share one link all season: the schedule page.
-
-**Newest answer counts.** A swimmer whose plans change fills in the form again.
+meet has a SignUpGenius link: add `"volunteers": "https://…"` to that meet). Share the schedule
+page once, or post a single meet's form link in the group chat.
 
 ### Set up the season (once a year)
 
-1. Push the website first, so its meet file has the form details.
-2. Add `Meets.gs` to Apps Script (**+** → Script → `Meets`), paste it, and update `Hub.gs` and `Roster.gs`. Save.
-3. Reload the Sheet → **KR Hub → Set up tabs** (adds the Team column) and fill in Boys/Girls.
-4. **KR Hub → Meets → Set up season**. Approve the new permissions (Forms, and reaching the website).
-   It makes both forms (in your Drive), links their answers to this Sheet, fills them and turns on the nightly update.
-5. It ends with a box of text: paste it into `src/assets/data/forms.json` and push. The website links appear.
-   (Lost it? **Meets → Show website links** shows it again.)
-6. Open each form's link in a private/incognito window to check a parent can answer without signing in.
+1. The website must be live with the form details in its meet file (it is for 2026-2027).
+2. In Apps Script, paste the current `Hub.gs`, `Roster.gs` and `Meets.gs`. Save.
+3. Reload the Sheet → **KR Hub → Set up tabs**, and fill in Team (Boys/Girls) on the Roster.
+4. **KR Hub → Meets → Set up season**. Approve any new permissions (Forms, Drive, reaching the website).
+   It makes the folder and every meet's forms (a few minutes; if Google stops it partway, run it
+   again and it carries on), and turns on the nightly update.
+5. It ends with a box of text: paste it into `src/assets/data/forms.json` and push (or send it to
+   Claude). The website links appear. Lost it? **Meets → Show website links** shows it again.
+6. Open one Availability and one Sign-out link in a private/incognito window to check a parent can
+   answer without signing in.
+
+The next season, Set up season asks first, then makes a new folder; last season's forms close and stay.
+
+### A tab per meet (entries)
+
+The night a meet's availability closes (a Friday meet: early Thursday morning), the hub makes a
+tab named after it ("Meet #1", "Districts"). Nothing to copy or rename.
+
+- **Top:** going (boys, girls), not going, no answer. Updates as you change Going.
+- **A–I, the entries grid:** the same layout as last season's entries sheets. Pick names from the
+  dropdowns: they list only swimmers marked **Going = Yes**, boys in boys' events, girls in girls'.
+- **K–W, the swimmers:** Team, **Going** (copied from the meet's availability answers, then yours to change), their 1st/2nd
+  choice and notes, **Signed out to** (away meets; fills in by itself as parents answer), Ind and
+  Total events entered, and **Race #1–4** filled in from the grid in event order (the same view as
+  Team Manager's entries report, for typing them in).
+- **Red** = over 2 individual or 4 total events, or entered but not going.
+- Someone not on the list (forgot to answer, new swimmer)? Type their name in the next empty row
+  of K ("Last, First") and set Going to Yes.
+
+Want to start entries before the deadline? **Meets → Make next meet's tab now** (it copies the
+answers so far; make it again later to pick up new ones, which replaces the tab).
+
+The layout comes from a hidden **Meet template** tab. To change every future meet's grid (say, add
+Relay C rows): View → Hidden sheets → Meet template, add or remove rows, hide it again.
+Don't add columns.
+
+### The "no answer" email group
+
+While a meet is taking availability, Mail shows a group like **no answer: Meet #2**: every
+Active swimmer (not staff) who hasn't answered for the soonest open meet. Send a reminder to just them.
+It follows the next meet automatically.
 
 If a nightly update ever fails (say the website was down), Google emails you the error and the
 forms keep last night's lists. **Meets → Update forms now** tries again.

@@ -36,6 +36,11 @@ const FORM_COLUMNS = ['Physical', 'Acknowledgement', 'Concussion', 'Contact Form
 const MISSING_FORMS_GROUP = 'missing forms'; // any form box unchecked
 const SENIORS_GROUP = 'seniors';             // Grade is 12
 
+// Put "staff" in a row's Groups (you, assistant coaches, the AD) to keep getting team emails
+// without being treated as a swimmer: staff never appear in the meet forms or meet tabs, and
+// never get the automatic groups above (or "no answer").
+const STAFF_GROUP = 'staff';
+
 
 /***** SETTING UP THE TAB *****/
 
@@ -128,7 +133,7 @@ function hasSwimmers_(sh) {
 /***** READING THE ROSTER *****/
 
 // Reads the Roster tab into a list of rows:
-//   { row, swimmer ("Mckenzie Allen"), first, lastName, team ("Boys"/"Girls"/""), swimmerEmail, parents, groups, active }
+//   { row, swimmer ("Mckenzie Allen"), first, lastName, team ("Boys"/"Girls"/""), swimmerEmail, parents, groups, staff, active }
 function readRoster_() {
   const sh = SpreadsheetApp.getActive().getSheetByName(ROSTER_SHEET);
   if (!sh) throw new Error('No "Roster" tab yet. In the Sheet, use KR Hub → Set up tabs (it renames the old Contacts tab).');
@@ -143,15 +148,17 @@ function readRoster_() {
   }
   const trackingForms = FORM_COLUMNS.some(h => header.includes(h));
 
-  return data.map((r, i) => {
+  const rows = data.map((r, i) => {
     // get('Grade') = this row's value in the Grade column, or '' if there's no such column.
     const get = h => (header.includes(h) ? r[header.indexOf(h)] : '');
     const first = String(get('Swimmer First')).trim();
     const last = String(get('Swimmer Last')).trim();
     const swimmer = `${first} ${last}`.trim();
     const groups = splitList_(get('Groups'));
+    const staff = groups.some(g => g.toLowerCase() === STAFF_GROUP);
 
-    if (swimmer) {
+    // Staff rows (you, coaches, the AD) get emails but no automatic reminder groups.
+    if (swimmer && !staff) {
       if (parseInt(get('Grade'), 10) === 12) groups.push(SENIORS_GROUP);
       if (trackingForms && FORM_COLUMNS.some(h => header.includes(h) && !isChecked_(get(h)))) {
         groups.push(MISSING_FORMS_GROUP);
@@ -167,7 +174,11 @@ function readRoster_() {
       swimmerEmail: String(get('Swimmer Email')).trim().toLowerCase(),
       parents: [...new Set(PARENT_EMAIL_COLUMNS.flatMap(h => splitList_(get(h))).map(e => e.toLowerCase()))],
       groups,
+      staff,
       active: isChecked_(get('Active'))
     };
   }).filter(c => c.swimmer || c.swimmerEmail || c.parents.length); // skip empty rows
+
+  addNoAnswerGroup_(rows); // Meets.gs: "no answer: Meet #2" for swimmers who haven't answered yet
+  return rows;
 }

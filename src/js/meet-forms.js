@@ -10,10 +10,10 @@
 //   Volunteer     until meet day, when the meet has a SignUpGenius link (meet.volunteers)
 // None show for a canceled or postponed meet.
 //
-// The form links are "prefilled": the address carries the meet's name, so Google Forms opens
-// with this meet already picked. The forms themselves are listed in assets/data/forms.json.
+// Every meet has its own forms (made by the KR Swim Hub), listed by meet date in
+// assets/data/forms.json: { "2026-12-04": { "availability": "https://…", "signOut": "https://…" } }.
 
-let meetForms = { availability: null, signOut: null };
+let meetForms = {};
 
 // Reads forms.json once. If it can't be read, the pages simply show no form links.
 async function loadMeetForms() {
@@ -25,9 +25,6 @@ async function loadMeetForms() {
   }
 }
 
-// https://docs.google.com/forms/d/e/…/viewform?usp=pp_url&entry.123=Meet%20%231%20%C2%B7%20…
-const prefilledFormUrl = (form, meet) => `${form.url}?usp=pp_url&${form.meetField}=${encodeURIComponent(meet.formLabel)}`;
-
 // "2026-12-02" → "Dec 2"
 function shortDate(iso) {
   const [y, m, d] = iso.split("-").map(Number);
@@ -36,13 +33,13 @@ function shortDate(iso) {
 
 // The links for one meet as a single line, or null when there's nothing to show.
 function meetFormLinks(meet, today, extraClass = "") {
-  if (meet.status || meet.date < today || !meet.formLabel) return null;
-  const { availability, signOut } = meetForms;
+  if (meet.status || meet.date < today) return null;
+  const { availability, signOut } = meetForms[meet.date] ?? {};
   const links = [];
   if (availability && today <= meet.availabilityCloses) {
-    links.push({ text: "Availability", href: prefilledFormUrl(availability, meet), note: `by ${shortDate(meet.availabilityCloses)}` });
+    links.push({ text: "Availability", href: availability, note: `by ${shortDate(meet.availabilityCloses)}` });
   }
-  if (signOut && meet.signOut) links.push({ text: "Sign-out", href: prefilledFormUrl(signOut, meet) });
+  if (signOut && meet.signOut) links.push({ text: "Sign-out", href: signOut });
   if (meet.volunteers) links.push({ text: "Volunteer", href: meet.volunteers });
   if (!links.length) return null;
 

@@ -155,11 +155,11 @@ export function expandMeets(source, { schools, pools }, problems, file) {
   The details the team forms (and the KR Swim Hub) need, worked out here once so the website
   and the hub always agree:
     name                "Meet #3", or "Districts" / "Regionals" / "States" for championships
-    formLabel           exactly how the meet is listed in the forms: "Meet #3 · Sat, Dec 12 · James Wood"
+    formLabel           "Meet #3 · Sat, Dec 12 · James Wood" (the hub titles the meet's forms from it)
     availabilityCloses  the last day swimmers can answer, like "2026-12-02" for a Dec 4 meet
     signOut             true when the meet isn't at the WARF (set above)
   Regular season meets are numbered in date order, counting canceled ones, so a cancellation
-  never renumbers the meets after it (the forms' answers are saved under these names).
+  never renumbers the meets after it.
 */
 function addFormDetails(meets) {
   let number = 0;
@@ -174,18 +174,22 @@ function addFormDetails(meets) {
   }
 }
 
-// forms.json: the two season forms' addresses, filled in from KR Swim Hub → Meets → Set up season.
-// Each is null until then (the website just shows no form links).
+// forms.json: each meet's own forms, by meet date, filled in from KR Swim Hub → Meets → Show website links:
+//   { "2026-12-04": { "availability": "https://docs.google.com/forms/d/e/…/viewform", "signOut": "…" }, … }
+// A meet with no entry just shows no form links.
 export function checkForms(source, problems, file) {
   if (!source) return;
-  for (const key of ["availability", "signOut"]) {
-    const form = source[key];
-    if (form === null || form === undefined) continue;
-    if (!/^https:\/\/docs\.google\.com\/forms\/\S+\/viewform$/.test(form.url ?? "")) {
-      problems.add(file, key, `"url" should be the form's link ending in /viewform (copy it from the hub's Set up season message).`);
-    }
-    if (!/^entry\.\d+$/.test(form.meetField ?? "")) {
-      problems.add(file, key, `"meetField" should look like "entry.123456789" (copy it from the hub's Set up season message).`);
+  if (typeof source !== "object" || Array.isArray(source)) {
+    problems.add(file, "", `should be a list of meet dates, like { "2026-12-04": { "availability": "https://…" } }.`);
+    return;
+  }
+  for (const [date, links] of Object.entries(source)) {
+    if (!parseDate(date)) problems.add(file, date, `"${date}" should be a meet date written like "2026-12-04".`);
+    for (const [kind, url] of Object.entries(links ?? {})) {
+      if (!["availability", "signOut"].includes(kind)) problems.add(file, date, `"${kind}" should be "availability" or "signOut".`);
+      else if (!/^https:\/\/docs\.google\.com\/forms\/\S+\/viewform$/.test(url ?? "")) {
+        problems.add(file, `${date} ${kind}`, `should be the form's link ending in /viewform (copy it from the hub's Show website links).`);
+      }
     }
   }
 }

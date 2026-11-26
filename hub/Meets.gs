@@ -1,24 +1,29 @@
 /*
-  Meets: the two season-long Google Forms, kept up to date every night.
+  Meets: a Google Form per meet (made and kept up to date by the hub), and a tab per meet for
+  entries (see "A TAB PER MEET" below).
 
-    Availability form (swimmers)   Swimmer · Meet · Can you swim? · notes · 1st/2nd event choice
-    Sign-out form (parents)        Swimmer(s) · Meet(s) · who consents · released to · when · acknowledgement
+    "Meet #1 Availability · Fri, Dec 4"   every meet          Swimmer · Can you swim? · notes · 1st/2nd event choice
+    "Meet #1 Sign-out · Fri, Dec 4"       meets not at WARF   Swimmer(s) · who consents · released to · acknowledgement
 
-  Both forms save their answers into tabs of this Sheet ("Availability answers", "Sign-out
-  answers"). You never copy or rename a form: the meet is a question, and every night the
-  hub updates each form's lists:
-    - Swimmer lists: every Active swimmer on the Roster, as "Last, First"
-    - Availability's Meet list: meets still taking answers (until two days before)
-    - Sign-out's Meet list: meets away from the WARF, until meet day
+  Each form is about one meet only, so nobody can answer for the wrong meet. The forms live in
+  one Drive folder ("KR Swim Hub forms 2026-2027"), and each saves its answers into its own
+  hidden tab in this Sheet ("Meet #1 · Availability answers"). The meet tab reads them for you.
 
-  Where the meet details come from: the website's meet file (kettlerunswim.org/assets/meets/…).
-  The website's build (scripts/data.mjs) works out each meet's name ("Meet #3"), its label in
-  the forms, its availability deadline and whether it needs sign-outs. The hub reads those
-  instead of working them out again, so the website's links and the forms always match.
-  Change a meet in the repo, push, and the forms follow that night (or use Meets → Update forms now).
+  Every night the hub:
+    - makes forms for any meet that doesn't have them yet (a meet added mid-season), and emails
+      you, because the website needs the new links (Meets → Show website links)
+    - refreshes every open form's swimmer list: Active Roster swimmers, not staff, as "Last, First"
+    - opens and closes forms by date: Availability closes two days before the meet (a Friday
+      meet closes Wednesday night); Sign-out closes after meet day; canceled meets close at once
+    - makes the tab for any meet whose availability just closed
+
+  Where the meets come from: the website's meet file (kettlerunswim.org/assets/meets/…). The
+  website's build (scripts/data.mjs) works out each meet's name ("Meet #3"), deadline and
+  whether it needs sign-outs; the hub reads those, so the website and the forms always agree.
 
   New Apps Script ideas used here:
     FormApp       makes and edits Google Forms from code (the same as clicking in the Forms editor)
+    DriveApp      makes the forms folder and moves each form into it
     UrlFetchApp   downloads a web address (the website's meet file)
     a "trigger"   tells Google to run a function on a schedule: here nightlyMeets(), around
                   12–1 AM every night. If a nightly run fails, Google emails you the error.
@@ -28,75 +33,150 @@
 const SITE = 'https://kettlerunswim.org';
 const TIME_ZONE = 'America/New_York'; // "today" for deadlines, whatever the project's setting says
 
-const AVAILABILITY_ANSWERS_SHEET = 'Availability answers';
-const SIGN_OUT_ANSWERS_SHEET = 'Sign-out answers';
-
 // The choices for "1st choice" and "2nd choice" (same names as the entries tab).
 const INDIVIDUAL_EVENTS = ['200 Free', '200 IM', '50 Free', '100 Fly', '100 Free', '500 Free', '100 Back', '100 Breast'];
 
-// Question titles. The answer tabs use these as column headers, and the hub finds answers by
-// them, so if you reword one here, make the same change in the form (or make new forms).
+// Question titles. The answer tabs use these as column headers and the hub finds answers by
+// them, so reword one only before Set up season (forms already made keep their old wording).
 const Q = {
   swimmer: 'Swimmer',
-  meet: 'Meet',
   canSwim: 'Can you swim at this meet?',
   notes: 'Anything Coach should know?',
   first: '1st choice event',
   second: '2nd choice event',
   swimmers: 'Swimmer(s)',
-  meets: 'Meet(s)',
   consent: 'Parent/guardian giving consent (first & last name)',
   releasedTo: 'Released to (first & last name)',
-  when: 'When will they leave?',
-  signOutNotes: 'Notes',
   acknowledge: 'I acknowledge that I understand and consent to my athlete being released from the KRHS Swim Team into the care of the person named above.'
 };
-const LEAVE_AFTER = 'After the meet';
-const LEAVE_EARLY = 'Before the meet ends (say when in Notes)';
 
-// The forms' IDs are kept in Script Properties (set by Set up season), not in this public code.
-const FORMS_PROPERTY = 'MEET_FORMS';
+// Kept in Script Properties (on Google, not in this public code):
+const FORMS_PROPERTY = 'MEET_FORMS_BY_DATE'; // { "2026-12-04": { availability: { id, swimmerItem }, signOut: {…} } }
+const FOLDER_PROPERTY = 'MEET_FORMS_FOLDER';  // the Drive folder's ID
+const NEXT_OPEN_PROPERTY = 'NEXT_OPEN_MEET';  // the soonest meet still taking availability
+const OLD_FORMS_PROPERTY = 'MEET_FORMS';      // the first version's two season-wide forms (retired)
+
+const KINDS = {
+  availability: { label: 'Availability', tab: 'Availability answers' },
+  signOut: { label: 'Sign-out', tab: 'Sign-out answers' }
+};
 
 
 /***** SET UP SEASON (once a year) *****/
 
 /*
-  Makes both forms, links their answers to this Sheet, fills their lists, and turns on the
-  nightly update. Last season's forms are left alone (they just stop being updated), and
-  their answer tabs are renamed with "(old)" so nothing is lost.
+  Makes a forms folder and every meet's forms, then turns on the nightly update. Last season's
+  forms are left alone (closed), and their answer tabs are renamed with "(old)" so nothing is lost.
   At the end it shows the text for the website's src/assets/data/forms.json.
+  It can take a few minutes. If Google stops it partway ("exceeded maximum execution time"),
+  run it again: it picks up where it left off.
 */
 function setupSeason() {
   const ui = SpreadsheetApp.getUi();
-  if (getMeetForms_()) {
-    const answer = ui.alert('Make new forms for a new season?',
-      'This season already has forms. New forms get new links, so only do this once a year. ' +
-      'The old forms and their answers are kept.', ui.ButtonSet.OK_CANCEL);
-    if (answer !== ui.Button.OK) return;
+  const props = PropertiesService.getScriptProperties();
+  const { season } = fetchSeason_();
+
+  if (props.getProperty(FOLDER_PROPERTY)) {
+    const folder = DriveApp.getFolderById(props.getProperty(FOLDER_PROPERTY));
+    if (folder.getName() !== formsFolderName_(season)) {
+      const answer = ui.alert(`Start the ${season} season?`,
+        `This makes a new folder of forms for ${season}. Last season's forms are closed and kept.`, ui.ButtonSet.OK_CANCEL);
+      if (answer !== ui.Button.OK) return;
+      closeAllForms_('This form is from last season. The current forms are on kettlerunswim.org\'s Meet Schedule.');
+      props.deleteProperty(FORMS_PROPERTY);
+      props.deleteProperty(FOLDER_PROPERTY);
+    }
   }
+  retireSeasonWideForms_();
+  if (!props.getProperty(FOLDER_PROPERTY)) props.setProperty(FOLDER_PROPERTY, DriveApp.createFolder(formsFolderName_(season)).getId());
+
   setupRoster_(); // makes sure the Roster has its Team column
-
-  const ss = SpreadsheetApp.getActive();
-  const availability = makeAvailabilityForm_(ss);
-  const signOut = makeSignOutForm_(ss);
-  PropertiesService.getScriptProperties().setProperty(FORMS_PROPERTY, JSON.stringify({ availability, signOut }));
-
+  ensureMeetForms_();
   syncForms_();
   installNightly_();
   showFormsJson();
 }
 
-function makeAvailabilityForm_(ss) {
-  const form = FormApp.create('KR Swim · Meet Availability');
-  form.setDescription(
-    'One form for the whole season. Pick your name and the meet, then tell Coach if you can swim.\n' +
-    'Answers for a meet close two days before it. Plans changed? Fill it in again: your newest answer counts.');
-  baseSettings_(form, 'Thanks! Coach has your answer. Plans change? Just fill it in again.');
+const formsFolderName_ = season => `KR Swim Hub forms ${season}`;
+
+// The first version had one availability form and one sign-out form for the whole season, with
+// the meet as a question. Those are closed (with a pointer to the new links), and their answer
+// tabs renamed "(old)", the first time the per-meet forms are set up.
+function retireSeasonWideForms_() {
+  const props = PropertiesService.getScriptProperties();
+  const old = props.getProperty(OLD_FORMS_PROPERTY);
+  if (!old) return;
+  const ss = SpreadsheetApp.getActive();
+  Object.values(JSON.parse(old)).forEach(saved => {
+    try {
+      FormApp.openById(saved.id).setAcceptingResponses(false)
+        .setCustomClosedFormMessage('This form was replaced by one form per meet. Use the links on kettlerunswim.org\'s Meet Schedule.');
+      const tab = answersTabFor_(saved.id);
+      if (tab) tab.setName(`${tab.getName()} (old)`);
+    } catch (e) {} // already deleted: nothing to close
+  });
+  props.deleteProperty(OLD_FORMS_PROPERTY);
+}
+
+// Makes any missing forms for meets still to come. Saves after each one, so a run that's cut
+// short loses nothing. Returns the names of the forms it made.
+function ensureMeetForms_() {
+  const props = PropertiesService.getScriptProperties();
+  const folderId = props.getProperty(FOLDER_PROPERTY);
+  if (!folderId) throw new Error('No forms folder yet. Use KR Hub → Meets → Set up season first.');
+  const folder = DriveApp.getFolderById(folderId);
+  const today = todayISO_();
+  const made = [];
+
+  fetchSeason_().meets.filter(m => !m.status && today <= m.date).forEach(meet => {
+    const all = getMeetForms_();
+    const forms = all[meet.date] || {};
+    let changed = false;
+    if (!forms.availability && today <= meet.availabilityCloses) {
+      forms.availability = makeAvailabilityForm_(meet, folder);
+      made.push(formTitle_(meet, 'availability'));
+      changed = true;
+    }
+    if (!forms.signOut && meet.signOut) {
+      forms.signOut = makeSignOutForm_(meet, folder);
+      made.push(formTitle_(meet, 'signOut'));
+      changed = true;
+    }
+    if (changed) {
+      all[meet.date] = forms;
+      props.setProperty(FORMS_PROPERTY, JSON.stringify(all));
+    }
+  });
+  return made;
+}
+
+// "Meet #1 Availability · Fri, Dec 4"
+function formTitle_(meet, kind) {
+  const when = meet.formLabel.split(' · ')[1];
+  return `${meet.name} ${KINDS[kind].label} · ${when}`;
+}
+
+// "Triple Dual at Prince William Aquatic Center, 6:00 PM"
+function meetLine_(meet) {
+  const [h, m] = meet.startTime.split(':').map(Number);
+  const time = `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`;
+  return `${meet.type} at ${meet.locationFull}, ${time}`;
+}
+
+// "2026-12-02" → "Wednesday, Dec 2"
+function prettyDate_(iso) {
+  const [y, mo, d] = iso.split('-').map(Number);
+  return Utilities.formatDate(new Date(y, mo - 1, d, 12), TIME_ZONE, 'EEEE, MMM d');
+}
+
+function makeAvailabilityForm_(meet, folder) {
+  const form = FormApp.create(formTitle_(meet, 'availability'));
+  form.setDescription(availabilityDescription_(meet));
+  baseSettings_(form, 'Thanks! Coach has your answer. Plans change? Fill it in again: your newest answer counts.');
 
   const swimmer = form.addListItem().setTitle(Q.swimmer).setRequired(true);
-  const meet = form.addListItem().setTitle(Q.meet).setRequired(true);
   const canSwim = form.addMultipleChoiceItem().setTitle(Q.canSwim).setRequired(true);
-  form.addParagraphTextItem().setTitle(Q.notes).setHelpText('Optional: leaving early, arriving late, sick, injured…');
+  form.addParagraphTextItem().setTitle(Q.notes);
   const requests = form.addPageBreakItem().setTitle('Event requests')
     .setHelpText('Optional. Coach makes the final lineup, but tries to give everyone their requests.');
   form.addListItem().setTitle(Q.first).setChoiceValues(INDIVIDUAL_EVENTS);
@@ -104,32 +184,31 @@ function makeAvailabilityForm_(ss) {
   // Yes → the event requests page. No → done.
   canSwim.setChoices([canSwim.createChoice('Yes', requests), canSwim.createChoice('No', FormApp.PageNavigationType.SUBMIT)]);
 
-  linkAnswers_(form, ss, AVAILABILITY_ANSWERS_SHEET);
-  return { id: form.getId(), swimmerItem: swimmer.getId(), meetItem: meet.getId() };
+  return finishForm_(form, meet, 'availability', swimmer, folder);
 }
 
-function makeSignOutForm_(ss) {
-  const form = FormApp.create('KR Swim · Athlete Sign-out');
-  form.setDescription(
-    'For meets away from the WARF, when your swimmer will leave with you (or another adult you name) ' +
-    'instead of riding the bus home. One form covers the whole season: check every swimmer and every ' +
-    'meet this applies to. Plans changed? Fill it in again, or tell Coach.');
+const availabilityDescription_ = meet =>
+  `${meetLine_(meet)}.\nAnswer by ${prettyDate_(meet.availabilityCloses)}. Plans change? Fill it in again: your newest answer counts.`;
+
+function makeSignOutForm_(meet, folder) {
+  const form = FormApp.create(formTitle_(meet, 'signOut'));
+  form.setDescription(signOutDescription_(meet));
   baseSettings_(form, 'Thanks! Coach will see this on the roll call for the trip home.');
   form.setCollectEmail(true);
 
   const swimmers = form.addCheckboxItem().setTitle(Q.swimmers).setHelpText('Siblings: check each one.').setRequired(true);
-  const meets = form.addCheckboxItem().setTitle(Q.meets).setRequired(true);
   form.addTextItem().setTitle(Q.consent).setRequired(true);
   form.addTextItem().setTitle(Q.releasedTo).setHelpText('The adult your swimmer will leave with.').setRequired(true);
-  form.addMultipleChoiceItem().setTitle(Q.when).setChoiceValues([LEAVE_AFTER, LEAVE_EARLY]).setRequired(true);
-  form.addParagraphTextItem().setTitle(Q.signOutNotes);
   form.addCheckboxItem().setTitle(Q.acknowledge).setChoiceValues(['Yes']).setRequired(true);
 
-  linkAnswers_(form, ss, SIGN_OUT_ANSWERS_SHEET);
-  return { id: form.getId(), swimmerItem: swimmers.getId(), meetItem: meets.getId() };
+  return finishForm_(form, meet, 'signOut', swimmers, folder);
 }
 
-// Settings both forms share: anyone with the link can answer (no Google sign-in), one page at a time.
+const signOutDescription_ = meet =>
+  `${meetLine_(meet)}.\nFill this in if your swimmer will leave the meet with you (or another adult you name) ` +
+  'instead of riding the bus home.';
+
+// Settings every form shares: anyone with the link can answer (no Google sign-in needed).
 function baseSettings_(form, thanks) {
   form.setRequireLogin(false)          // families outside kettlerunswim.org can answer
     .setShowLinkToRespondAgain(true)   // "Submit another response" on the thank-you page
@@ -137,14 +216,33 @@ function baseSettings_(form, thanks) {
   if (typeof form.setPublished === 'function') form.setPublished(true); // newer Forms start unpublished
 }
 
-// Sends the form's answers to a tab in this Sheet and names the tab.
-function linkAnswers_(form, ss, tabName) {
-  const old = ss.getSheetByName(tabName);
-  if (old) old.setName(`${tabName} (old ${Utilities.formatDate(new Date(), TIME_ZONE, 'yyyy-MM-dd')})`);
+// Links the answers to a hidden tab in this Sheet, files the form in the folder, and returns
+// what the hub needs to remember about it.
+function finishForm_(form, meet, kind, swimmerItem, folder) {
+  const ss = SpreadsheetApp.getActive();
+  const tabName = `${meet.name} · ${KINDS[kind].tab}`;
+  const clash = ss.getSheetByName(tabName); // last season's tab with the same name
+  if (clash) clash.setName(`${tabName} (old ${Utilities.formatDate(new Date(), TIME_ZONE, 'yyyy-MM-dd')})`);
+
   form.setDestination(FormApp.DestinationType.SPREADSHEET, ss.getId());
   SpreadsheetApp.flush();
-  const tab = ss.getSheets().find(sh => (sh.getFormUrl() || '').includes(form.getId()));
-  if (tab) tab.setName(tabName);
+  const tab = answersTabFor_(form.getId());
+  if (tab) tab.setName(tabName).hideSheet();
+  DriveApp.getFileById(form.getId()).moveTo(folder);
+
+  setChoices_(swimmerItem, rosterNames_());
+  return { id: form.getId(), swimmerItem: swimmerItem.getId() };
+}
+
+// The tab a form saves its answers into (found by the form's address, so renaming it is fine).
+function answersTabFor_(formId) {
+  return SpreadsheetApp.getActive().getSheets().find(sh => (sh.getFormUrl() || '').includes(formId)) || null;
+}
+
+// The answers tab for one meet's form, or null.
+function meetAnswersTab_(meet, kind) {
+  const saved = (getMeetForms_()[meet.date] || {})[kind];
+  return saved ? answersTabFor_(saved.id) : null;
 }
 
 // Turns on nightlyMeets() around 12–1 AM. Running it again never makes a second copy.
@@ -155,42 +253,35 @@ function installNightly_() {
   ScriptApp.newTrigger('nightlyMeets').timeBased().everyDays(1).atHour(0).nearMinute(15).inTimezone(TIME_ZONE).create();
 }
 
-// Meets → Show website links: the text for src/assets/data/forms.json (also shown after Set up season).
-function showFormsJson() {
-  const forms = getMeetForms_();
-  if (!forms) throw new Error('No forms yet. Use KR Hub → Meets → Set up season first.');
-  const json = JSON.stringify({ availability: websiteForm_(forms.availability), signOut: websiteForm_(forms.signOut) }, null, 2);
-  const html = HtmlService.createHtmlOutput(
-    '<p style="font:13px sans-serif">Put this in the repo as <b>src/assets/data/forms.json</b>, then push. ' +
-    'The website\'s Availability and Sign-out links appear once it\'s live.</p>' +
-    `<textarea style="width:100%;height:170px;font:12px monospace" readonly onclick="this.select()">${json}</textarea>`
-  ).setWidth(560).setHeight(260);
-  SpreadsheetApp.getUi().showModalDialog(html, 'Website form links');
-}
-
-/*
-  A prefilled link looks like …/viewform?usp=pp_url&entry.123456=Meet%20%231…
-  "entry.123456" is the Meet question's hidden name. Forms only shows it inside a prefilled
-  link, so this makes one (with the first meet in the list) and reads the name out of it.
-*/
-function websiteForm_(saved) {
-  const form = FormApp.openById(saved.id);
-  const item = form.getItemById(saved.meetItem);
-  const isCheckbox = item.getType() === FormApp.ItemType.CHECKBOX;
-  const question = isCheckbox ? item.asCheckboxItem() : item.asListItem();
-  const choice = question.getChoices()[0];
-  if (!choice) throw new Error(`"${form.getTitle()}" has no meets in its list right now, so its link can't be read. Try again when a meet is open.`);
-  const value = choice.getValue();
-  const prefilled = form.createResponse()
-    .withItemResponse(isCheckbox ? question.createResponse([value]) : question.createResponse(value))
-    .toPrefilledUrl();
-  const field = (prefilled.match(/(entry\.\d+)=/) || [])[1];
-  return { url: form.getPublishedUrl().replace(/\?.*$/, ''), meetField: field };
-}
-
 function getMeetForms_() {
-  const saved = PropertiesService.getScriptProperties().getProperty(FORMS_PROPERTY);
-  return saved ? JSON.parse(saved) : null;
+  return JSON.parse(PropertiesService.getScriptProperties().getProperty(FORMS_PROPERTY) || '{}');
+}
+
+
+/***** THE WEBSITE'S LINKS *****/
+
+// The text for src/assets/data/forms.json: each meet's date → its forms' links.
+function formsJson_() {
+  const all = getMeetForms_();
+  const lines = Object.keys(all).sort().map(date => {
+    const links = {};
+    Object.keys(KINDS).forEach(kind => {
+      if (all[date][kind]) links[kind] = FormApp.openById(all[date][kind].id).getPublishedUrl().replace(/\?.*$/, '');
+    });
+    return `  "${date}": ${JSON.stringify(links)}`;
+  });
+  return `{\n${lines.join(',\n')}\n}`;
+}
+
+// Meets → Show website links (also shown at the end of Set up season).
+function showFormsJson() {
+  const json = formsJson_();
+  const html = HtmlService.createHtmlOutput(
+    '<p style="font:13px sans-serif">Put this in the repo as <b>src/assets/data/forms.json</b> and push ' +
+    '(or send it to Claude). The website\'s Availability and Sign-out links follow once it\'s live.</p>' +
+    `<textarea style="width:100%;height:300px;font:11px monospace;white-space:pre" readonly onclick="this.select()">${json}</textarea>`
+  ).setWidth(760).setHeight(400);
+  SpreadsheetApp.getUi().showModalDialog(html, 'Website form links');
 }
 
 
@@ -198,46 +289,75 @@ function getMeetForms_() {
 
 // Run by the trigger around 12–1 AM. Also safe to run any time.
 function nightlyMeets() {
+  const made = ensureMeetForms_();
+  if (made.length) {
+    MailApp.sendEmail(Session.getEffectiveUser().getEmail(), 'KR Swim Hub: new meet forms',
+      `The hub made forms for a meet added to the schedule:\n\n${made.join('\n')}\n\n` +
+      'Put the new links on the website: in the KR Swim Hub Sheet, KR Hub → Meets → Show website links.');
+  }
   syncForms_();
+  makeDueMeetTabs_();
 }
 
 // Meets → Update forms now (after adding a swimmer, or changing a meet).
 function updateFormsNow() {
+  const made = ensureMeetForms_();
   const summary = syncForms_();
-  SpreadsheetApp.getUi().alert('Forms updated', summary, SpreadsheetApp.getUi().ButtonSet.OK);
+  const ui = SpreadsheetApp.getUi();
+  ui.alert('Forms updated', (made.length ? `Made new forms:\n${made.join('\n')}\n(Show website links to update the website.)\n\n` : '') + summary, ui.ButtonSet.OK);
 }
 
-// Puts today's swimmers and open meets into both forms. Returns a short summary.
+/*
+  Opens or closes every form by date, refreshes the swimmer list on the open ones, and keeps
+  titles and descriptions current (a meet renumbered or retimed). Returns a short summary.
+*/
 function syncForms_() {
-  const forms = getMeetForms_();
-  if (!forms) throw new Error('No forms yet. Use KR Hub → Meets → Set up season first.');
   const today = todayISO_();
-  const meets = fetchMeets_().filter(m => !m.status); // canceled/postponed meets never appear
+  const { meets } = fetchSeason_();
+  const byDate = new Map(meets.map(m => [m.date, m]));
   const swimmers = rosterNames_();
+  const open = [];
 
-  const availabilityMeets = meets.filter(m => today <= m.availabilityCloses).map(m => m.formLabel);
-  const signOutMeets = meets.filter(m => m.signOut && today <= m.date).map(m => m.formLabel);
+  Object.entries(getMeetForms_()).forEach(([date, forms]) => {
+    const meet = byDate.get(date); // undefined if the meet was taken off the schedule or moved
+    Object.keys(KINDS).forEach(kind => {
+      if (!forms[kind]) return;
+      const form = FormApp.openById(forms[kind].id);
+      const closesAfter = meet && (kind === 'availability' ? meet.availabilityCloses : meet.date);
+      if (!meet || meet.status || today > closesAfter) {
+        if (form.isAcceptingResponses()) form.setAcceptingResponses(false).setCustomClosedFormMessage(closedMessage_(meet, kind));
+        return;
+      }
+      if (form.getTitle() !== formTitle_(meet, kind)) form.setTitle(formTitle_(meet, kind));
+      const description = kind === 'availability' ? availabilityDescription_(meet) : signOutDescription_(meet);
+      if (form.getDescription() !== description) form.setDescription(description);
+      setChoices_(form.getItemById(forms[kind].swimmerItem), swimmers);
+      if (!form.isAcceptingResponses()) form.setAcceptingResponses(true);
+      open.push(formTitle_(meet, kind));
+    });
+  });
 
-  fillForm_(forms.availability, swimmers, availabilityMeets,
-    'No meets are taking availability right now. Check the meet schedule at kettlerunswim.org.');
-  fillForm_(forms.signOut, swimmers, signOutMeets,
-    'No away meets are coming up right now. Check the meet schedule at kettlerunswim.org.');
+  // Mail's "no answer: Meet #2" group follows the soonest meet still taking answers.
+  const nextOpen = meets.find(m => !m.status && today <= m.availabilityCloses && (getMeetForms_()[m.date] || {}).availability);
+  const props = PropertiesService.getScriptProperties();
+  if (nextOpen) props.setProperty(NEXT_OPEN_PROPERTY, JSON.stringify({ date: nextOpen.date, name: nextOpen.name }));
+  else props.deleteProperty(NEXT_OPEN_PROPERTY);
 
-  return `${swimmers.length} swimmers.\n` +
-    `Availability open for: ${availabilityMeets.join('; ') || 'no meets'}.\n` +
-    `Sign-out open for: ${signOutMeets.join('; ') || 'no meets'}.`;
+  return `${swimmers.length} swimmers in the forms.\nOpen now:\n${open.join('\n') || '(none)'}`;
 }
 
-// Sets one form's swimmer and meet lists. With no meets to offer, the form says it's closed.
-function fillForm_(saved, swimmers, meetLabels, closedMessage) {
-  const form = FormApp.openById(saved.id);
-  setChoices_(form.getItemById(saved.swimmerItem), swimmers);
-  if (!meetLabels.length) {
-    form.setAcceptingResponses(false).setCustomClosedFormMessage(closedMessage);
-    return;
-  }
-  setChoices_(form.getItemById(saved.meetItem), meetLabels);
-  form.setAcceptingResponses(true);
+function closedMessage_(meet, kind) {
+  if (!meet) return 'This meet is no longer on the schedule. See kettlerunswim.org\'s Meet Schedule.';
+  if (meet.status) return `${meet.name} was ${meet.status}. See kettlerunswim.org's Meet Schedule.`;
+  return kind === 'availability'
+    ? `Availability for ${meet.name} closed on ${prettyDate_(meet.availabilityCloses)}. Plans changed? Talk to Coach.`
+    : `${meet.name} is over.`;
+}
+
+function closeAllForms_(message) {
+  Object.values(getMeetForms_()).forEach(forms => Object.values(forms).forEach(saved => {
+    try { FormApp.openById(saved.id).setAcceptingResponses(false).setCustomClosedFormMessage(message); } catch (e) {}
+  }));
 }
 
 function setChoices_(item, values) {
@@ -246,25 +366,275 @@ function setChoices_(item, values) {
   else item.asListItem().setChoiceValues(values);
 }
 
-// Active swimmers as "Allen, Mckenzie", sorted by last name (the same as the entries and Team Manager).
+// Active swimmers (not staff) as "Allen, Mckenzie", sorted by last name, like the entries and Team Manager.
 function rosterNames_() {
   return readRoster_()
-    .filter(c => c.active && c.first && c.lastName)
+    .filter(c => c.active && !c.staff && c.first && c.lastName)
     .map(c => `${c.lastName}, ${c.first}`)
     .sort((a, b) => a.localeCompare(b));
 }
 
-// The newest season's meets from the website, with the build's form details on each meet.
-function fetchMeets_() {
+// The newest season from the website: { season: "2026-2027", meets: [...] }, each meet with
+// the build's form details (name, formLabel, availabilityCloses, signOut).
+function fetchSeason_() {
   const get = path => JSON.parse(UrlFetchApp.fetch(`${SITE}/assets/meets/${path}`).getContentText());
   const index = get('meets-index.json');
-  const meets = get(index.seasons[0].file).meets || [];
+  const data = get(index.seasons[0].file);
+  const meets = data.meets || [];
   if (meets.length && !meets[0].formLabel) {
     throw new Error('The website\'s meet file has no form details yet. Push the latest site code (scripts/data.mjs) first.');
   }
-  return meets;
+  return { season: data.season || index.seasons[0].season, meets };
 }
 
 function todayISO_() {
   return Utilities.formatDate(new Date(), TIME_ZONE, 'yyyy-MM-dd');
+}
+
+
+/***** THE "NO ANSWER" EMAIL GROUP *****/
+
+/*
+  Adds "no answer: Meet #2" to every Active swimmer (not staff) who hasn't answered the
+  availability form for the soonest meet still taking answers. readRoster_ (Roster.gs) calls
+  this, so the group shows up in Mail like "missing forms", and disappears once everyone answers.
+*/
+function addNoAnswerGroup_(rows) {
+  const saved = PropertiesService.getScriptProperties().getProperty(NEXT_OPEN_PROPERTY);
+  if (!saved) return;
+  const meet = JSON.parse(saved);
+  const answered = new Set(latestAnswers_(meet).keys());
+  rows.forEach(c => {
+    if (c.active && !c.staff && c.first && c.lastName && !answered.has(`${c.lastName}, ${c.first}`)) {
+      c.groups.push(`no answer: ${meet.name}`);
+    }
+  });
+}
+
+// Every swimmer's newest availability answer for one meet: "Allen, Mckenzie" → { canSwim, notes, first, second }.
+function latestAnswers_(meet) {
+  const answers = new Map();
+  const sh = meetAnswersTab_(meet, 'availability');
+  if (!sh || sh.getLastRow() < 2) return answers;
+  const data = sh.getDataRange().getValues();
+  const header = data.shift().map(h => String(h).trim());
+  const col = h => header.indexOf(h);
+  data
+    .sort((a, b) => new Date(a[0]) - new Date(b[0])) // oldest first, so the newest wins below
+    .forEach(r => answers.set(String(r[col(Q.swimmer)]), {
+      canSwim: String(r[col(Q.canSwim)] || ''),
+      notes: String(r[col(Q.notes)] || ''),
+      first: String(r[col(Q.first)] || ''),
+      second: String(r[col(Q.second)] || '')
+    }));
+  return answers;
+}
+
+
+/***** A TAB PER MEET *****/
+
+/*
+  The night a meet's availability closes, the hub makes its tab (named "Meet #1", "Districts"…)
+  by copying the hidden "Meet template" tab and filling it in:
+
+    A–I   the entries grid (same layout as last season's entries sheets). The name dropdowns
+          list only swimmers marked Going = Yes: boys in boys' events, girls in girls' events.
+    K–W   one row per swimmer: Team, Going, their requests and notes, who they're signed out to
+          (away meets, updates live), how many individual / total events you've entered, and
+          Race #1–4 filled in from the grid as you type, in event order.
+          Red = over 2 individual or 4 total events, or entered but not going.
+
+  Going is copied from the meet's availability answers when the tab is made; after that it's
+  yours to change. The form closes at the same moment, so no answers can arrive after that.
+
+  To change the layout for every future meet: unhide "Meet template" (menu View → Hidden
+  sheets → Meet template), edit the grid, then hide it again (right-click its tab → Hide sheet).
+  Add or remove event ROWS freely (up to row 100); don't add columns, because the swimmer list's
+  formulas count on the grid being A–I and the list starting at K.
+*/
+const MEET_TEMPLATE_SHEET = 'Meet template';
+const GRID_TOP = 6;      // first event row
+const GRID_BOTTOM = 100; // formulas look this far down, so the template can grow
+const LIST_TOP = 6;      // first swimmer row
+const LIST_BOTTOM = 200;
+const LIST_HEADERS = ['Swimmer', 'Team', 'Going', '1st choice', '2nd choice', 'Notes', 'Signed out to',
+  'Ind', 'Total', 'Race #1', 'Race #2', 'Race #3', 'Race #4']; // K → W
+const GREEN = '#00573f';
+
+// Called every night: makes the tab for any meet whose availability has closed and is still to come.
+function makeDueMeetTabs_() {
+  const ss = SpreadsheetApp.getActive();
+  const today = todayISO_();
+  fetchSeason_().meets
+    .filter(m => !m.status && today > m.availabilityCloses && today <= m.date && !ss.getSheetByName(m.name))
+    .forEach(m => makeMeetTab_(m));
+}
+
+// Meets → Make next meet's tab now: for when you want to start entries early.
+function makeNextMeetTabNow() {
+  const ui = SpreadsheetApp.getUi();
+  const today = todayISO_();
+  const meet = fetchSeason_().meets.find(m => !m.status && today <= m.date);
+  if (!meet) return ui.alert('No meets left this season.');
+
+  const ss = SpreadsheetApp.getActive();
+  const existing = ss.getSheetByName(meet.name);
+  const stillOpen = today <= meet.availabilityCloses;
+  const message = (existing ? `"${meet.name}" already has a tab. Replace it? Entries typed there will be lost.\n\n` : '') +
+    (stillOpen ? `Availability is still open until the end of ${meet.availabilityCloses}. The tab copies the answers as of now; answers that come in later won't be added (make it again to pick them up).` : 'Make the tab now?');
+  if (ui.alert(meet.formLabel, message, ui.ButtonSet.OK_CANCEL) !== ui.Button.OK) return;
+  if (existing) ss.deleteSheet(existing);
+  ss.setActiveSheet(makeMeetTab_(meet));
+}
+
+function makeMeetTab_(meet) {
+  const ss = SpreadsheetApp.getActive();
+  const template = ss.getSheetByName(MEET_TEMPLATE_SHEET) || makeMeetTemplate_();
+  const sh = template.copyTo(ss).setName(meet.name);
+  sh.showSheet();
+
+  // Who's going, from the form (newest answer per swimmer). Sorted like Team Manager's
+  // entries report: going first, girls then boys, then by last name.
+  const answers = latestAnswers_(meet);
+  const order = { Yes: 0, '': 1, No: 2 };
+  const swimmers = readRoster_()
+    .filter(c => c.active && !c.staff && c.first && c.lastName)
+    .map(c => {
+      const name = `${c.lastName}, ${c.first}`;
+      const a = answers.get(name) || { canSwim: '', notes: '', first: '', second: '' };
+      return [name, c.team, a.canSwim, a.first, a.second, a.notes];
+    })
+    .sort((x, y) => order[x[2]] - order[y[2]] || (x[1] === 'Girls' ? 0 : 1) - (y[1] === 'Girls' ? 0 : 1) || x[0].localeCompare(y[0]));
+
+  sh.getRange('A1').setValue(meet.formLabel);
+  sh.getRange('A2').setFormula(
+    `="Going: "&COUNTIFS($M$${LIST_TOP}:$M,"Yes",$L$${LIST_TOP}:$L,"Boys")&" boys, "&COUNTIFS($M$${LIST_TOP}:$M,"Yes",$L$${LIST_TOP}:$L,"Girls")&" girls` +
+    ` · Not going: "&COUNTIF($M$${LIST_TOP}:$M,"No")&" · No answer: "&COUNTIFS($K$${LIST_TOP}:$K,"<>",$M$${LIST_TOP}:$M,"")`);
+  sh.getRange('A3').setValue(`Availability copied from the form ${Utilities.formatDate(new Date(), TIME_ZONE, 'MMM d, h:mm a')}. ` +
+    'Change Going (column M) any time; the entry dropdowns follow. Red = over 2 individual or 4 total events, or entered but not going.');
+
+  if (swimmers.length) {
+    const n = swimmers.length;
+    sh.getRange(LIST_TOP, 11, n, 6).setValues(swimmers);
+    const formulas = swimmers.map((_, i) => {
+      const r = LIST_TOP + i;
+      return [
+        meet.signOut ? signedOutFormula_(r, meet) : '',
+        `=IF($K${r}="","",SUMPRODUCT(($F$${GRID_TOP}:$I$${GRID_BOTTOM}=$K${r})*($A$${GRID_TOP}:$A$${GRID_BOTTOM}="Individual")))`,
+        `=IF($K${r}="","",COUNTIF($F$${GRID_TOP}:$I$${GRID_BOTTOM},$K${r}))`,
+        racesFormula_(r)
+      ];
+    });
+    sh.getRange(LIST_TOP, 17, n, 4).setFormulas(formulas); // Q, R, S, T (T spills into U–W)
+  }
+  if (!meet.signOut) sh.getRange(LIST_TOP - 1, 17).setValue('Signed out to (home pool: none needed)');
+
+  // Going: a Yes/No dropdown, with room to add a swimmer by hand at the bottom.
+  sh.getRange(LIST_TOP, 13, LIST_BOTTOM - LIST_TOP + 1, 1).setDataValidation(
+    SpreadsheetApp.newDataValidation().requireValueInList(['Yes', 'No']).setAllowInvalid(false).build());
+
+  // The entry dropdowns read two hidden lists in Z and AA: going boys, going girls
+  // (a swimmer with no Team on the Roster is in both).
+  sh.getRange('Z5:AA5').setValues([['Boys going', 'Girls going']]);
+  sh.getRange('Z6').setFormula(`=IFERROR(FILTER($K$${LIST_TOP}:$K$${LIST_BOTTOM},$M$${LIST_TOP}:$M$${LIST_BOTTOM}="Yes",$L$${LIST_TOP}:$L$${LIST_BOTTOM}<>"Girls"),"")`);
+  sh.getRange('AA6').setFormula(`=IFERROR(FILTER($K$${LIST_TOP}:$K$${LIST_BOTTOM},$M$${LIST_TOP}:$M$${LIST_BOTTOM}="Yes",$L$${LIST_TOP}:$L$${LIST_BOTTOM}<>"Boys"),"")`);
+  sh.hideColumns(26, 2);
+  const listRule = col => SpreadsheetApp.newDataValidation()
+    .requireValueInRange(sh.getRange(`${col}6:${col}${LIST_BOTTOM}`), true).setAllowInvalid(false)
+    .setHelpText('Only swimmers marked Going = Yes. Change Going in column M to add someone.').build();
+  const genders = sh.getRange(GRID_TOP, 2, GRID_BOTTOM - GRID_TOP + 1, 1).getValues();
+  genders.forEach(([g], i) => {
+    if (g === 'Boys' || g === 'Girls') sh.getRange(GRID_TOP + i, 6, 1, 4).setDataValidation(listRule(g === 'Boys' ? 'Z' : 'AA'));
+  });
+
+  // Red flags and Going colors.
+  const list = a1 => sh.getRange(a1);
+  const rule = () => SpreadsheetApp.newConditionalFormatRule();
+  sh.setConditionalFormatRules([
+    rule().whenFormulaSatisfied(`=OR($R${LIST_TOP}>2,$S${LIST_TOP}>4)`).setBackground('#f4c7c3').setRanges([list(`R${LIST_TOP}:S${LIST_BOTTOM}`)]).build(),
+    rule().whenFormulaSatisfied(`=AND($S${LIST_TOP}>0,$M${LIST_TOP}<>"Yes")`).setBackground('#f4c7c3').setRanges([list(`K${LIST_TOP}:K${LIST_BOTTOM}`)]).build(),
+    rule().whenTextEqualTo('Yes').setBackground('#d9ead3').setRanges([list(`M${LIST_TOP}:M${LIST_BOTTOM}`)]).build(),
+    rule().whenTextEqualTo('No').setFontColor('#999999').setRanges([list(`M${LIST_TOP}:M${LIST_BOTTOM}`)]).build()
+  ]);
+  return sh;
+}
+
+/*
+  Race #1–4 for the swimmer in row r, in event order, like last season's Athlete Summary:
+  "200 Medley Relay (A-1)", "200 IM", "100 Free", "400 Free Relay (A-4)".
+  How it works: for each grid row, MMULT turns "which of F–I has this name" into the column
+  number (1–4, or 0 if not there). Rows with a number become the event's name (plus relay
+  letter and leg for relays), FILTER drops the empty ones, and TRANSPOSE lays them out sideways.
+  A fifth race spills into column X, which is your cue that someone has too many.
+*/
+function racesFormula_(r) {
+  const F = `$F$${GRID_TOP}:$I$${GRID_BOTTOM}`, D = `$D$${GRID_TOP}:$D$${GRID_BOTTOM}`, E = `$E$${GRID_TOP}:$E$${GRID_BOTTOM}`;
+  return `=IF($K${r}="","",ARRAYFORMULA(LET(leg,MMULT(--(${F}=$K${r}),SEQUENCE(4)),` +
+    `race,IF(leg>0,${D}&IF(${E}<>""," ("&${E}&"-"&leg&")",""),""),` +
+    `IFERROR(TRANSPOSE(FILTER(race,race<>"")),""))))`;
+}
+
+/*
+  Who the swimmer in row r is released to at this meet: the newest matching answer in the meet's
+  Sign-out answers tab. It updates by itself as parents fill in the form. A checkbox answer lists
+  every swimmer checked, separated by ", ", so REGEXMATCH looks for the whole name between
+  commas, never part of a longer one ("Ege, Jon" doesn't match "Ege, Jonathan").
+*/
+function signedOutFormula_(r, meet) {
+  const sh = meetAnswersTab_(meet, 'signOut');
+  if (!sh) return '';
+  const header = headerRow_(sh);
+  const letter = h => {
+    const i = header.indexOf(h);
+    if (i < 0) throw new Error(`The "${sh.getName()}" tab is missing the "${h}" column.`);
+    return String.fromCharCode(65 + i); // A, B, C… (the tab has fewer than 26 columns)
+  };
+  const col = h => `'${sh.getName()}'!$${letter(h)}$2:$${letter(h)}`;
+  return `=IF($K${r}="","",IFERROR(INDEX(SORT(FILTER({${col('Timestamp')},${col(Q.releasedTo)}},` +
+    `REGEXMATCH(${col(Q.swimmers)},"(^|, )"&$K${r}&"(,|$)")),1,FALSE),1,2),""))`;
+}
+
+// The first time: builds the hidden "Meet template" tab with last season's entries grid.
+function makeMeetTemplate_() {
+  const ss = SpreadsheetApp.getActive();
+  const sh = ss.insertSheet(MEET_TEMPLATE_SHEET);
+
+  // Boys then girls for each event, numbered 1–24 like the meet program.
+  const rows = [];
+  let number = 1;
+  const add = (type, event, relays) => ['Boys', 'Girls'].forEach(gender => {
+    (relays || ['']).forEach(relay => rows.push([type, gender, `Event #${number}`, event, relay]));
+    number++;
+  });
+  add('Relay', '200 Medley Relay', ['A', 'B']);
+  add('Individual', '200 Free');
+  add('Individual', '200 IM');
+  add('Individual', '50 Free');
+  add('Diving', 'Diving');
+  add('Individual', '100 Fly');
+  add('Individual', '100 Free');
+  add('Individual', '500 Free');
+  add('Relay', '200 Free Relay', ['A', 'B']);
+  add('Individual', '100 Back');
+  add('Individual', '100 Breast');
+  add('Relay', '400 Free Relay', ['A', 'B']);
+
+  ensureSize_(sh, LIST_BOTTOM, 27);
+  sh.getRange('A1').setValue('(meet name)').setFontSize(14).setFontWeight('bold');
+  sh.getRange('A2:A3').setFontColor('#555555');
+  const gridHeaders = ['Event Type', 'Gender', 'Event #', 'Event', 'Relay', 'Entry / Leg 1', 'Entry / Leg 2', 'Entry / Leg 3', 'Entry / Leg 4'];
+  sh.getRange(5, 1, 1, 9).setValues([gridHeaders]);
+  sh.getRange(5, 11, 1, LIST_HEADERS.length).setValues([LIST_HEADERS]);
+  [sh.getRange(5, 1, 1, 9), sh.getRange(5, 11, 1, LIST_HEADERS.length)].forEach(r =>
+    r.setBackground(GREEN).setFontColor('#ffffff').setFontWeight('bold'));
+  sh.getRange(GRID_TOP, 1, rows.length, 5).setValues(rows).setFontColor('#555555');
+  sh.getRange(GRID_TOP, 1, rows.length, 9).setBorder(true, true, true, true, true, true, '#dddddd', SpreadsheetApp.BorderStyle.SOLID);
+  rows.forEach((row, i) => { if (row[0] === 'Relay') sh.getRange(GRID_TOP + i, 1, 1, 9).setBackground('#f3f6f4'); });
+
+  const widths = { 1: 80, 2: 55, 3: 70, 4: 125, 5: 45, 6: 135, 7: 135, 8: 135, 9: 135, 10: 20,
+    11: 135, 12: 50, 13: 50, 14: 80, 15: 80, 16: 180, 17: 150, 18: 35, 19: 40, 20: 150, 21: 150, 22: 150, 23: 150 };
+  Object.entries(widths).forEach(([c, w]) => sh.setColumnWidth(Number(c), w));
+  sh.setFrozenRows(5);
+  sh.hideSheet();
+  return sh;
 }
