@@ -5,7 +5,8 @@ the **Roster** (one row per swimmer) and the parts that use it:
 
 - **Mail**: team emails written from blocks with a live preview, sent **one email per family**
   (swimmer + parents together) from headcoach@kettlerunswim.org.
-- **Meets** (coming next): season-long availability and sign-out forms, and a tab per meet for entries.
+- **Meets**: two season-long forms (availability + event requests, and parent sign-outs) that
+  update themselves every night. Coming next: a tab per meet for entries, and bus roll call.
 
 It lives in Google, not on the website. These files are the saved copy; the running copy is in
 the **KR Swim Hub** Sheet → Extensions → Apps Script. After changing a file here, paste it there.
@@ -15,6 +16,7 @@ the **KR Swim Hub** Sheet → Extensions → Apps Script. After changing a file 
 | `Hub.gs` | The KR Hub menu, opening the web page, Set up tabs, small shared helpers | Google's computers |
 | `Roster.gs` | Lays out the Roster tab and reads swimmers from it (plus the automatic groups) | Google's computers |
 | `Mail.gs` | Works out families, sends through the Gmail API, writes the Log and Sent emails tabs | Google's computers |
+| `Meets.gs` | Makes the season's availability and sign-out forms and updates their lists every night | Google's computers |
 | `Index.html` | The web page (now the email editor) **and the email design** (`renderEmail`) | Your browser |
 
 **How the `.gs` files fit together:** Apps Script treats every `.gs` file in a project as one big
@@ -65,7 +67,7 @@ and file layout change.
 
 1. Signed in as **headcoach@**, make a Google Sheet named **KR Swim Hub** → **Extensions → Apps Script**.
 2. Under **Services** (left side): **+** → Gmail API → Add.
-3. Delete the starter `Code.gs`. Add script files `Hub`, `Roster` and `Mail`, and an **HTML** file
+3. Delete the starter `Code.gs`. Add script files `Hub`, `Roster`, `Mail` and `Meets`, and an **HTML** file
    `Index`. Paste each from this repo.
 4. Save (⌘S). Reload the Sheet: a **KR Hub** menu appears. Run **KR Hub → Set up tabs**
    (approve the permissions the first time). This makes the Roster, Log and Draft tabs.
@@ -93,6 +95,7 @@ your own; just don't rename these:
 | Groups | Tags separated by commas, e.g. `girls, state team`. Each tag becomes a group button in Mail |
 | Active | Checked = gets emails (new rows start checked). Uncheck for graduated, quit, or asked to stop |
 | Physical, Acknowledgement, Concussion, Contact Form | Tick each form as it's turned in. Anyone with a box unchecked is in the `missing forms` group |
+| Team | Boys or Girls. Splits the meet entries. (It's at the far right because it was added later) |
 
 The other columns (birthdate, address, medical, phones…) are for your records; Mail ignores them.
 
@@ -105,6 +108,47 @@ left, so anything added on the right never shifts it.
 - **Coaches, AD, boosters:** leave the swimmer columns blank, put their email in Best Email, tag `staff`.
 - **Missing forms:** pick the `missing forms` group to email only the families who still owe a form. It disappears once every box is ticked.
 - **Older sheets:** a single "Parent Emails" column (comma list) still works. Set up tabs adds the new columns on the right without moving anything.
+
+## Meets: the season forms
+
+Two Google Forms cover the whole season, so there's nothing to copy or rename each week.
+
+| Form | Who | Asks | Answers go to |
+|---|---|---|---|
+| **KR Swim · Meet Availability** | Swimmers | Name, meet, can you swim (Yes → 1st and 2nd choice event), notes | **Availability answers** tab |
+| **KR Swim · Athlete Sign-out** | Parents | Swimmer(s), meet(s), who consents, released to, when, acknowledgement | **Sign-out answers** tab |
+
+**Every night (around 12–1 AM)** the hub updates both forms:
+- Swimmer lists = every **Active** swimmer on the Roster, as "Last, First". New swimmer? Add them to the Roster; they're in the forms the next morning (or use **Meets → Update forms now**).
+- Availability's meet list = meets still taking answers. A meet drops off two days before (a Friday meet closes Wednesday night).
+- Sign-out's meet list = meets **not at the WARF**, until meet day. Parents can check several meets at once.
+- Canceled or postponed meets never appear. With nothing open, a form says it's closed.
+
+**Where the meets come from:** the website's meet file. The website's build (`scripts/data.mjs`)
+works out each meet's name ("Meet #3", "Districts"), how it's listed in the forms, its deadline
+and whether it needs sign-outs, and the hub reads those. Change a meet in
+`src/assets/meets/meets-YYYY-YYYY.json`, push, and the forms follow that night.
+
+**On the website:** every upcoming meet on the Meet Schedule (and the home page's Next meet) gets
+**Availability** (until its deadline), **Sign-out** (away from the WARF) and **Volunteer** (when the
+meet has a SignUpGenius link: add `"volunteers": "https://…"` to that meet). The form links open
+with the meet already picked. You share one link all season: the schedule page.
+
+**Newest answer counts.** A swimmer whose plans change fills in the form again.
+
+### Set up the season (once a year)
+
+1. Push the website first, so its meet file has the form details.
+2. Add `Meets.gs` to Apps Script (**+** → Script → `Meets`), paste it, and update `Hub.gs` and `Roster.gs`. Save.
+3. Reload the Sheet → **KR Hub → Set up tabs** (adds the Team column) and fill in Boys/Girls.
+4. **KR Hub → Meets → Set up season**. Approve the new permissions (Forms, and reaching the website).
+   It makes both forms (in your Drive), links their answers to this Sheet, fills them and turns on the nightly update.
+5. It ends with a box of text: paste it into `src/assets/data/forms.json` and push. The website links appear.
+   (Lost it? **Meets → Show website links** shows it again.)
+6. Open each form's link in a private/incognito window to check a parent can answer without signing in.
+
+If a nightly update ever fails (say the website was down), Google emails you the error and the
+forms keep last night's lists. **Meets → Update forms now** tries again.
 
 ## Sharing contacts with team parents (the Directory)
 

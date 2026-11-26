@@ -18,7 +18,8 @@ const ROSTER_COLUMNS = [
   'Parent 1 Name', 'Parent 1 Phone', 'Parent 1 Email',
   'Parent 2 Name', 'Parent 2 Phone', 'Parent 2 Email',
   'Photos OK', 'Swimmer Email', 'Groups', 'Active',
-  'Physical', 'Acknowledgement', 'Concussion', 'Contact Form', 'Notes'
+  'Physical', 'Acknowledgement', 'Concussion', 'Contact Form', 'Notes',
+  'Team' // Boys or Girls: splits the meet entries. Added later, so it sits at the end.
 ];
 
 // The hub stops with a message if any of these are missing.
@@ -90,13 +91,14 @@ function setupRoster_() {
     'Best Email': 220, 'Best Phone': 115, 'Parent 1 Name': 140, 'Parent 1 Phone': 115, 'Parent 1 Email': 220,
     'Parent 2 Name': 140, 'Parent 2 Phone': 115, 'Parent 2 Email': 220, 'Photos OK': 85,
     'Swimmer Email': 220, 'Groups': 170, 'Active': 60, 'Physical': 75, 'Acknowledgement': 120,
-    'Concussion': 90, 'Contact Form': 100, 'Notes': 240
+    'Concussion': 90, 'Contact Form': 100, 'Notes': 240, 'Team': 70
   };
   header.forEach((h, i) => { if (WIDTHS[h]) sh.setColumnWidth(i + 1, WIDTHS[h]); });
 
   // Dropdowns. "setAllowInvalid(false)" refuses anything else; "true" accepts it with a warning.
   column('Grade').setDataValidation(rule().requireValueInList(['9', '10', '11', '12']).setAllowInvalid(false).build());
   column('T-Shirt').setDataValidation(rule().requireValueInList(['YS', 'YM', 'YL', 'XS', 'S', 'M', 'L', 'XL', 'XXL']).setAllowInvalid(true).build());
+  column('Team').setDataValidation(rule().requireValueInList(['Boys', 'Girls']).setAllowInvalid(false).build());
   column('Photos OK').setDataValidation(rule().requireValueInList(['Yes', 'No']).setAllowInvalid(false)
     .setHelpText('The form asks "Do you OBJECT to photos?" If they checked Yes, put No here.').build());
 
@@ -125,7 +127,8 @@ function hasSwimmers_(sh) {
 
 /***** READING THE ROSTER *****/
 
-// Reads the Roster tab into a list of rows: { row, swimmer, lastName, swimmerEmail, parents, groups, active }.
+// Reads the Roster tab into a list of rows:
+//   { row, swimmer ("Mckenzie Allen"), first, lastName, team ("Boys"/"Girls"/""), swimmerEmail, parents, groups, active }
 function readRoster_() {
   const sh = SpreadsheetApp.getActive().getSheetByName(ROSTER_SHEET);
   if (!sh) throw new Error('No "Roster" tab yet. In the Sheet, use KR Hub → Set up tabs (it renames the old Contacts tab).');
@@ -158,7 +161,9 @@ function readRoster_() {
     return {
       row: i + 2,
       swimmer,
+      first,
       lastName: last,
+      team: String(get('Team')).trim(),
       swimmerEmail: String(get('Swimmer Email')).trim().toLowerCase(),
       parents: [...new Set(PARENT_EMAIL_COLUMNS.flatMap(h => splitList_(get(h))).map(e => e.toLowerCase()))],
       groups,

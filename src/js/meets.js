@@ -102,6 +102,8 @@ function desktopCells(meet, flags) {
 
   const name = el("td", "hidden px-5 py-2.5 align-top md:table-cell");
   name.append(nameWithTags(meet, flags, ""), el("div", "type-small text-fg-muted", opponentLine(meet)));
+  const links = meetFormLinks(meet, flags.today, "mt-1"); // Availability / Sign-out / Volunteer (js/meet-forms.js)
+  if (links) name.append(links);
 
   const place = el("td", "hidden px-5 py-2.5 align-top md:table-cell");
   place.append(el("div", "", meet.locationFull), el("div", "type-small text-fg-subtle", `${meet.homeAway}, hosted by ${meet.hostSchool}`));
@@ -124,6 +126,8 @@ function meetRow(meet, flags) {
     el("div", "type-small text-fg-muted", opponentLine(meet)),
     el("div", "type-small text-fg-subtle", meet.locationFull),
   );
+  const links = meetFormLinks(meet, flags.today, "mt-1");
+  if (links) name.append(links);
 
   const time = el("td", "py-2.5 pr-3 align-top md:hidden");
   time.append(el("div", `text-[12px] ${timeClass(meet)}`, formatTime(meet.startTime)), el("div", "type-small text-fg-subtle", meet.homeAway));
@@ -160,7 +164,7 @@ async function loadMeets() {
     const index = await fetchJson("./assets/meets/meets-index.json");
     const newest = index.seasons?.[0];
     if (!newest) throw new Error("No seasons in meets-index.json");
-    const data = await fetchJson(`./assets/meets/${newest.file}`);
+    const [data] = await Promise.all([fetchJson(`./assets/meets/${newest.file}`), loadMeetForms()]);
     const meets = data.meets ?? [];
 
     if (data.season) document.getElementById("meets-season").textContent = data.season.replace("-", "–");
@@ -170,7 +174,7 @@ async function loadMeets() {
     // Finished meets are dimmed only while there's still a meet to come (not in the offseason).
     const today = todayISO();
     const next = meets.find((m) => m.date >= today && !m.status);
-    const flags = (meet) => ({ isNext: meet === next, isPast: Boolean(next) && meet.date < today });
+    const flags = (meet) => ({ isNext: meet === next, isPast: Boolean(next) && meet.date < today, today });
 
     // Group by seasonDesignation, keeping the order the meets are listed in.
     const groups = new Map();

@@ -33,6 +33,7 @@
           "pool": { "type": "string", "description": "A pool code from pools.json, like \"WARF\" or \"PWAC\"." },
           "status": { "enum": ["canceled", "postponed"], "description": "Leave out for a normal meet." },
           "statusNote": { "type": "string", "description": "Why, shown with the status — like \"Weather\"." },
+          "volunteers": { "type": "string", "pattern": "^https://", "description": "The SignUpGenius link for parent volunteers at this meet. Shows as a Volunteer link on the website. Leave out if there isn't one." },
           "results": {
             "type": "object",
             "description": "Add after the meet. Dual meets: scores. Championships: place (and optional standings).",

@@ -11,14 +11,21 @@
 //   src/assets/data/practice-schedule.json   rules: first/last day, usual days, time, place, changes
 //        → dist/…/practice-schedule.json      every practice day, grouped by week
 //   src/assets/meets/meets-YYYY-YYYY.json     short meets: pool and school codes, "6:00 PM"
-//        → dist/…/meets-YYYY-YYYY.json        full names, 24-hour times, regular/post season
+//        → dist/…/meets-YYYY-YYYY.json        full names, 24-hour times, regular/post season, and the
+//                                             form details (meet name, deadline, sign-out) — see below
 //   src/assets/meets/schools.json, pools.json the code → full name lists used above
 //   src/assets/data/importantDates.json       checked, copied as is
 
 import fs from "node:fs";
 
 const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const HOME_AWAY = ["Home", "Away", "Neutral"];
+
+// The team's own pool. Every meet anywhere else needs a parent sign-out to ride home another way.
+const HOME_POOL = "WARF";
+// Availability answers close this many days before a meet (a Friday meet closes Wednesday night).
+const AVAILABILITY_CLOSES_DAYS_BEFORE = 2;
 
 // ---------- Small helpers ----------
 
@@ -116,6 +123,10 @@ export function expandMeets(source, { schools, pools }, problems, file) {
       }
     }
 
+    if (meet.volunteers !== undefined && !/^https:\/\/\S+$/.test(meet.volunteers)) {
+      problems.add(file, where, `"volunteers" should be the full SignUpGenius link, starting with https:// (got ${JSON.stringify(meet.volunteers)}).`);
+    }
+
     if (!ok) return;
     meets.push({
       date: meet.date,
@@ -129,12 +140,54 @@ export function expandMeets(source, { schools, pools }, problems, file) {
       locationFull: pools[meet.pool] ?? meet.pool,
       startTime: startTime ?? "00:00",
       seasonDesignation: championship ? "Post Season" : "Regular Season",
+      signOut: meet.pool !== HOME_POOL,
+      ...(meet.volunteers ? { volunteers: meet.volunteers } : {}),
       ...(meet.results ? { results: meet.results } : {}),
     });
   });
   meets.sort((a, b) => a.date.localeCompare(b.date));
+  addFormDetails(meets);
   if (source.updated !== undefined) checkDate(source.updated, problems, file, "", "updated");
   return { season: source.season, updated: source.updated, meets };
+}
+
+/*
+  The details the team forms (and the KR Swim Hub) need, worked out here once so the website
+  and the hub always agree:
+    name                "Meet #3", or "Districts" / "Regionals" / "States" for championships
+    formLabel           exactly how the meet is listed in the forms: "Meet #3 · Sat, Dec 12 · James Wood"
+    availabilityCloses  the last day swimmers can answer, like "2026-12-02" for a Dec 4 meet
+    signOut             true when the meet isn't at the WARF (set above)
+  Regular season meets are numbered in date order, counting canceled ones, so a cancellation
+  never renumbers the meets after it (the forms' answers are saved under these names).
+*/
+function addFormDetails(meets) {
+  let number = 0;
+  for (const meet of meets) {
+    const championship = meet.seasonDesignation === "Post Season";
+    meet.name = championship ? meet.type.replace(" Championship", "s") : `Meet #${++number}`;
+    const day = parseDate(meet.date);
+    const when = `${DAYS[day.getUTCDay()].slice(0, 3)}, ${MONTHS[day.getUTCMonth()]} ${day.getUTCDate()}`;
+    const where = championship ? "" : ` · ${meet.homeAway === "Home" ? "Home" : meet.hostSchool}`;
+    meet.formLabel = `${meet.name} · ${when}${where}`;
+    meet.availabilityCloses = isoDate(addDays(day, -AVAILABILITY_CLOSES_DAYS_BEFORE));
+  }
+}
+
+// forms.json: the two season forms' addresses, filled in from KR Swim Hub → Meets → Set up season.
+// Each is null until then (the website just shows no form links).
+export function checkForms(source, problems, file) {
+  if (!source) return;
+  for (const key of ["availability", "signOut"]) {
+    const form = source[key];
+    if (form === null || form === undefined) continue;
+    if (!/^https:\/\/docs\.google\.com\/forms\/\S+\/viewform$/.test(form.url ?? "")) {
+      problems.add(file, key, `"url" should be the form's link ending in /viewform (copy it from the hub's Set up season message).`);
+    }
+    if (!/^entry\.\d+$/.test(form.meetField ?? "")) {
+      problems.add(file, key, `"meetField" should look like "entry.123456789" (copy it from the hub's Set up season message).`);
+    }
+  }
 }
 
 // ---------- Practices ----------

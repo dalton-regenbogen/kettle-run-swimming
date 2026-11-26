@@ -237,7 +237,8 @@ function thisWeekCard(today, meets, practiceWeeks) {
         mainLine(next.type),
         grayLine(isChampionship(next) ? opponentNames(next) : `vs ${opponentNames(next)}`),
         grayLine(`${next.homeAway} at ${next.locationFull}`),
-      ]
+        meetFormLinks(next, today, "mt-1.5"), // Availability / Sign-out / Volunteer (js/meet-forms.js)
+      ].filter(Boolean)
     : [grayLine("No more meets this season.")];
 
   return sectionCard(
@@ -427,6 +428,7 @@ async function loadHome() {
     fetchJson("./assets/meets/meets-index.json"),
     fetchJson("./assets/data/practice-schedule.json").catch(() => ({ weeks: [] })),
     fetchJson("./assets/data/importantDates.json").catch(() => ({ items: [] })),
+    loadMeetForms(), // js/meet-forms.js
   ]);
   const season = await fetchJson(`./assets/meets/${index.seasons[0].file}`);
   const meets = season.meets ?? [];

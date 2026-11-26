@@ -13,7 +13,7 @@
 
 import fs from "node:fs";
 import { execSync } from "node:child_process";
-import { Problems, readJson, expandMeets, expandPractices, checkImportantDates } from "./data.mjs";
+import { Problems, readJson, expandMeets, expandPractices, checkImportantDates, checkForms } from "./data.mjs";
 
 const SRC = "src";
 const OUT = "dist";
@@ -47,6 +47,7 @@ const newestMeets = expandedMeets[meetIndex?.seasons?.[0]?.file]?.meets ?? [];
 const practicePath = `${DATA}/practice-schedule.json`;
 const expandedPractices = expandPractices(readJson(practicePath, problems), new Set(newestMeets.map((m) => m.date)), problems, practicePath);
 checkImportantDates(readJson(`${DATA}/importantDates.json`, problems), problems, `${DATA}/importantDates.json`);
+checkForms(readJson(`${DATA}/forms.json`, problems), problems, `${DATA}/forms.json`);
 for (const path of [`${DATA}/season.json`, `${DATA}/records.json`, `${DATA}/records-meta.json`]) readJson(path, problems);
 
 if (problems.list.length) {

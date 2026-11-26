@@ -6,6 +6,7 @@
     Hub.gs     this file: the KR Hub menu, opening the web page, setting up tabs, small helpers
     Roster.gs  the Roster tab: one row per swimmer (contact form, required forms, fees, gear…)
     Mail.gs    team emails: who gets them, sending, the Log, Sent emails and Draft tabs
+    Meets.gs   the season's availability and sign-out forms, updated every night
     Index.html the web page you open (right now the email editor)
 
   How the files fit together: Apps Script treats every .gs file in the project as one big
@@ -30,9 +31,15 @@ function doGet() {
 
 // Adds the "KR Hub" menu to the Sheet each time it opens.
 function onOpen() {
-  SpreadsheetApp.getUi()
-    .createMenu('KR Hub')
+  const ui = SpreadsheetApp.getUi();
+  ui.createMenu('KR Hub')
     .addItem('Open KR Swim Hub', 'showHubLink')
+    .addSeparator()
+    .addSubMenu(ui.createMenu('Meets')       // Meets.gs
+      .addItem('Update forms now', 'updateFormsNow')
+      .addItem('Show website links', 'showFormsJson')
+      .addSeparator()
+      .addItem('Set up season (once a year)', 'setupSeason'))
     .addSeparator()
     .addItem('Set up tabs', 'setupSheets')
     .addToUi();
