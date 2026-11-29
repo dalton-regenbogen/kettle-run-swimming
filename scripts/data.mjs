@@ -128,8 +128,15 @@ export function expandMeets(source, { schools, pools }, problems, file) {
       problems.add(file, where, `"volunteers" should be the full SignUpGenius link, starting with https:// (or "" until you have it). Got ${JSON.stringify(meet.volunteers)}.`);
     }
 
+    // Optional: a different last day for availability than the usual two days before.
+    if (meet.availabilityCloses !== undefined) {
+      if (!checkDate(meet.availabilityCloses, problems, file, where, "availabilityCloses")) return;
+      if (ok && meet.availabilityCloses >= meet.date) problems.add(file, where, `"availabilityCloses" (${meet.availabilityCloses}) has to be before the meet (${meet.date}).`);
+    }
+
     if (!ok) return;
     meets.push({
+      ...(meet.availabilityCloses ? { closesOverride: meet.availabilityCloses } : {}),
       date: meet.date,
       type: meet.type,
       ...(meet.status ? { status: meet.status } : {}),
@@ -147,7 +154,7 @@ export function expandMeets(source, { schools, pools }, problems, file) {
     });
   });
   meets.sort((a, b) => a.date.localeCompare(b.date));
-  addFormDetails(meets);
+  addFormDetails(meets, problems, file);
   if (source.updated !== undefined) checkDate(source.updated, problems, file, "", "updated");
   return { season: source.season, updated: source.updated, meets };
 }
@@ -159,13 +166,18 @@ export function expandMeets(source, { schools, pools }, problems, file) {
     day                 "Sat, Dec 12" (form titles and the forms card)
     formLabel           "Meet #3 · Sat, Dec 12 · James Wood" (only read by the first version of the hub's
                         code; safe to remove once the hub's Meets.gs is the November 27 version or newer)
-    availabilityCloses  the last day swimmers can answer, like "2026-12-02" for a Dec 4 meet
+    availabilityCloses  the last day swimmers can answer: two days before the meet ("2026-12-02" for
+                        a Dec 4 meet), unless the meet file gives its own "availabilityCloses"
+    availabilityOpens   the first day: the day after the previous meet's availability closed, so
+                        exactly one meet takes availability at a time (null for the first meet:
+                        open from the start). Canceled and postponed meets are skipped over.
     signOut             true when the meet isn't at the WARF (set above)
   Regular season meets are numbered in date order, counting canceled ones, so a cancellation
   never renumbers the meets after it.
 */
-function addFormDetails(meets) {
+function addFormDetails(meets, problems, file) {
   let number = 0;
+  let previousCloses = null;
   for (const meet of meets) {
     const championship = meet.seasonDesignation === "Post Season";
     meet.name = championship ? meet.type.replace(" Championship", "s") : `Meet #${++number}`;
@@ -174,7 +186,17 @@ function addFormDetails(meets) {
     const where = championship ? "" : ` · ${meet.homeAway === "Home" ? "Home" : meet.hostSchool}`;
     meet.day = when;
     meet.formLabel = `${meet.name} · ${when}${where}`;
-    meet.availabilityCloses = isoDate(addDays(day, -AVAILABILITY_CLOSES_DAYS_BEFORE));
+    meet.availabilityCloses = meet.closesOverride ?? isoDate(addDays(day, -AVAILABILITY_CLOSES_DAYS_BEFORE));
+    delete meet.closesOverride;
+    meet.availabilityOpens = null;
+    if (meet.status) continue; // a canceled meet takes no availability, so it doesn't move the chain
+    if (previousCloses) {
+      if (meet.availabilityCloses <= previousCloses) {
+        problems.add(file, meet.date, `availability would close (${meet.availabilityCloses}) before the meet before it closes (${previousCloses}). Give one of them a different "availabilityCloses".`);
+      }
+      meet.availabilityOpens = isoDate(addDays(parseDate(previousCloses), 1));
+    }
+    previousCloses = meet.availabilityCloses;
   }
 }
 

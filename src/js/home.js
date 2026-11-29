@@ -181,16 +181,6 @@ function joinCard(season, items, today, practiceWeeks) {
   );
 }
 
-// The next meet's open forms as rows under its details, or null when none are open.
-// Only when it's the meet the forms are for (js/meet-forms.js): on meet day they've moved on.
-function nextMeetForms(meets, meet, today) {
-  const open = meet === formsMeet(meets, today) ? openForms(meet, today) : null;
-  if (!open) return null;
-  const choices = formChoices(open);
-  choices.classList.add("mt-3");
-  return choices;
-}
-
 // In season: this week's practices, the latest result, and the next meet (in that order).
 function thisWeekCard(today, meets, practiceWeeks) {
   // This week = Monday through Sunday around today.
@@ -247,8 +237,7 @@ function thisWeekCard(today, meets, practiceWeeks) {
         mainLine(next.type),
         grayLine(isChampionship(next) ? opponentNames(next) : `vs ${opponentNames(next)}`),
         grayLine(`${next.homeAway} at ${next.locationFull}`),
-        nextMeetForms(meets, next, today), // Availability / Sign-out / Volunteer rows (js/meet-forms.js)
-      ].filter(Boolean)
+      ]
     : [grayLine("No more meets this season.")];
 
   return sectionCard(
@@ -257,7 +246,8 @@ function thisWeekCard(today, meets, practiceWeeks) {
     threeBlocks(
       block("Practice", practiceLines, arrowLink("Practice schedule", "./practice-schedule.html")),
       block("Latest result", resultLines, arrowLink("All scores and results", "./results.html")),
-      block("Next meet", nextLines, arrowLink("Meet schedule", "./competition-schedule.html")),
+      // The Meets page opens with the Meet forms card (availability, sign-out, volunteers).
+      block("Next meet", nextLines, arrowLink("Meet forms and schedule", "./competition-schedule.html")),
     ),
   );
 }
@@ -438,7 +428,6 @@ async function loadHome() {
     fetchJson("./assets/meets/meets-index.json"),
     fetchJson("./assets/data/practice-schedule.json").catch(() => ({ weeks: [] })),
     fetchJson("./assets/data/importantDates.json").catch(() => ({ items: [] })),
-    loadMeetForms(), // js/meet-forms.js
   ]);
   const season = await fetchJson(`./assets/meets/${index.seasons[0].file}`);
   const meets = season.meets ?? [];

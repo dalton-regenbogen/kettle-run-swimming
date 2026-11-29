@@ -124,10 +124,23 @@ hidden tab: View → Hidden sheets.
 Every meet gets its own forms, made by the hub. Each form is about one meet only, so nobody can
 answer for the wrong meet, and there's still nothing to copy or rename each week.
 
-| Form | For | Asks | Open until |
+| Form | For | Asks | Open |
 |---|---|---|---|
-| **Meet #1 Availability (Fri, Dec 4)** | every meet | Swimmer, can you swim, anything Coach should know. Yes → a second page with 1st and 2nd choice event, both required ("I don't care" is a choice) | two days before (a Friday meet closes Wednesday night) |
-| **Meet #1 Sign-out (Fri, Dec 4)** | meets **not at the WARF** | Swimmer(s) (siblings: check each), who consents, released to, acknowledgement | the end of meet day |
+| **Meet #1 Availability (Fri, Dec 4)** | every meet | Email (typed, required; see `AVAILABILITY_EMAIL` in `Meets.gs`), swimmer, can you swim, anything Coach should know. Yes → a second page with 1st and 2nd choice event, both required ("I don't care" is a choice) | one meet at a time (below) |
+| **Meet #1 Sign-out (Fri, Dec 4)** | meets **not at the WARF** | Email, swimmer(s) (siblings: check each), who consents, released to, acknowledgement | until the end of meet day |
+
+**When availability is open:** exactly one meet at a time. A meet's availability closes two days
+before it (a Friday meet closes Wednesday night), and the next meet's opens the next morning. For
+meets close together, give a meet its own last day in the meet file, like Meet #2's
+`"availabilityCloses": "2026-12-04"`; the meet after it then opens the day after that. The build
+checks the dates line up. For 2026-27:
+
+| Meet | Opens | Closes |
+|---|---|---|
+| Meet #1 (Fri, Dec 4) | now | Wed, Dec 2 |
+| Meet #2 (Tue, Dec 8) | Thu, Dec 3 | Fri, Dec 4 |
+| Meet #3 (Sat, Dec 12) | Sat, Dec 5 | Thu, Dec 10 |
+| Meet #4 onward | the day after the meet before closes | two days before the meet |
 
 - The forms live in one Drive folder, **KR Swim Hub forms 2026-2027**.
 - Each saves its answers into its own **hidden** tab here ("Meet #1 Availability answers").
@@ -140,7 +153,8 @@ answer for the wrong meet, and there's still nothing to copy or rename each week
 - refreshes the swimmer list on every open form: **Active** Roster swimmers, as "Last, First".
   Rows tagged `staff` (you, coaches) are left out. New swimmer? Add them to the Roster; they're
   in the forms the next morning (or use **Meets → Update forms now**).
-- closes forms on their dates, with a note saying why (deadline passed, meet over, canceled).
+- opens and closes forms on their dates, with a note saying why when closed (opens on…, deadline
+  passed, meet over, canceled).
 - makes forms for a meet that's new on the schedule, and **emails you** to update the website
   links (**Meets → Show website links**, then into `src/assets/data/forms.json`).
 - makes the meet's tab the night its availability closes (below).
@@ -150,11 +164,12 @@ works out each meet's name ("Meet #3", "Districts"), its deadline and whether it
 and the hub reads those. Change a meet in `src/assets/meets/meets-YYYY-YYYY.json`, push, and the
 forms follow that night. (A meet whose date changes gets new forms; the old date's forms close.)
 
-**On the website:** the Meet Schedule has one **"Meet #1 forms"** card above the schedule, for the
-next meet only, and the home page's Next meet shows the same forms. On a meet's own day the card
-moves on to the next meet. It lists **Availability** (until its deadline), **Sign-out** (away from
-the WARF) and **Volunteer**, each labeled with who it's for. Share the schedule page once, or post a
-meet's form link in the group chat.
+**On the website:** the Meet Schedule has a **Meet forms** card above the schedule with one row per
+form, each naming its meet: **Availability for Meet #2** (the meet taking availability now),
+**Sign-out for Meet #1** and **Volunteer at Meet #1** (the next meet still to come, through its meet
+day). In a busy week they can be different meets; otherwise all three are the same. Everything
+moves on by itself. The home page's Next meet links to the card ("Meet forms and schedule").
+Share the schedule page once, or post a meet's form link in the group chat.
 
 **Volunteers (SignUpGenius):** every meet in `src/assets/meets/meets-YYYY-YYYY.json` has
 `"volunteers": ""`. While it's empty the card shows a grayed "Volunteer, link coming soon". Paste the
@@ -190,6 +205,11 @@ tab named after it ("Meet #1", "Districts"). Nothing to copy or rename.
   Total events entered, and **Race #1–4** filled in from the grid in event order (the same view as
   Team Manager's entries report, for typing them in).
 - **Red** = over 2 individual or 4 total events, or entered but not going.
+- **A small black triangle on a swimmer's name** = their availability came from an email that's on
+  the Roster for a different swimmer or family (a teammate answering for them, by accident or not).
+  Hover to read which. Emails that aren't on the Roster at all are never flagged, and siblings
+  sharing a parent's email aren't either. Every answer's email is also in the meet's hidden
+  Availability answers tab.
 - Someone not on the list (forgot to answer, new swimmer)? Type their name in the next empty row
   of K ("Last, First") and set Going to Yes.
 

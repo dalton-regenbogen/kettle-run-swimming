@@ -13,8 +13,10 @@
     - makes forms for any meet that doesn't have them yet (a meet added mid-season), and emails
       you, because the website needs the new links (Meets → Show website links)
     - refreshes every open form's swimmer list: Active Roster swimmers, not staff, as "Last, First"
-    - opens and closes forms by date: Availability closes two days before the meet (a Friday
-      meet closes Wednesday night); Sign-out closes after meet day; canceled meets close at once
+    - opens and closes forms by date. Availability: one meet at a time, from the day after the
+      previous meet's availability closed through two days before its own meet (or the meet's
+      "availabilityCloses" in the meet file). Sign-out: until the end of meet day. Canceled
+      meets close at once. A closed form says why (opens on…, closed on…, meet over).
     - makes the tab for any meet whose availability just closed, and updates the tabs of
       meets still to come with new answers
 
@@ -61,6 +63,28 @@ const FORMS_PROPERTY = 'MEET_FORMS_BY_DATE'; // { "2026-12-04": { availability: 
 const FOLDER_PROPERTY = 'MEET_FORMS_FOLDER';  // the Drive folder's ID
 const NEXT_OPEN_PROPERTY = 'NEXT_OPEN_MEET';  // the soonest meet still taking availability
 const OLD_FORMS_PROPERTY = 'MEET_FORMS';      // the first version's two season-wide forms (retired)
+
+// How the Availability forms get the email of whoever fills them in:
+//   'verified'  Forms records the Google account they're signed in with, automatically (no box
+//               to type in, can't be faked). Everyone must be signed in to a Google account.
+//   'typed'     a required Email box they type into (no sign-in needed, but anything can be typed)
+// Change it here, paste, and run Meets → Update forms now: every open form switches.
+// (The parent Sign-out forms always use a typed box, since not every parent has a Google account.)
+const AVAILABILITY_EMAIL = 'typed';
+
+// The column Forms adds for the email (both kinds of form).
+const EMAIL_COLUMN = 'Email Address';
+
+// Sets an Availability form's email collection to match AVAILABILITY_EMAIL (only if different).
+function setAvailabilityEmail_(form) {
+  const types = FormApp.EmailCollectionType;
+  if (types && typeof form.setEmailCollectionType === 'function') {
+    const want = AVAILABILITY_EMAIL === 'verified' ? types.VERIFIED : types.RESPONDER_INPUT;
+    if (form.getEmailCollectionType() !== want) form.setEmailCollectionType(want);
+  } else if (!form.collectsEmail()) {
+    form.setCollectEmail(true); // older Apps Script without the setting: a typed box
+  }
+}
 
 const KINDS = {
   availability: { label: 'Availability', tab: 'Availability answers' },
@@ -199,6 +223,7 @@ function makeAvailabilityForm_(meet, folder) {
   const form = FormApp.create(formTitle_(meet, 'availability'));
   form.setDescription(availabilityDescription_(meet));
   baseSettings_(form, 'Thanks! Coach has your answer. Plans change? Fill it in again: your newest answer counts.');
+  setAvailabilityEmail_(form);
 
   const swimmer = form.addListItem().setTitle(Q.swimmer).setRequired(true);
   const canSwim = form.addMultipleChoiceItem().setTitle(Q.canSwim).setRequired(true);
@@ -365,8 +390,11 @@ function syncForms_() {
       if (!forms[kind]) return;
       const form = FormApp.openById(forms[kind].id);
       const closesAfter = meet && (kind === 'availability' ? meet.availabilityCloses : meet.date);
-      if (!meet || meet.status || today > closesAfter) {
-        if (form.isAcceptingResponses()) form.setAcceptingResponses(false).setCustomClosedFormMessage(closedMessage_(meet, kind));
+      const notOpenYet = meet && kind === 'availability' && meet.availabilityOpens && today < meet.availabilityOpens;
+      if (!meet || meet.status || today > closesAfter || notOpenYet) {
+        const message = closedMessage_(meet, kind, notOpenYet);
+        if (form.isAcceptingResponses()) form.setAcceptingResponses(false);
+        if (form.getCustomClosedFormMessage() !== message) form.setCustomClosedFormMessage(message);
         return;
       }
       if (form.getTitle() !== formTitle_(meet, kind)) form.setTitle(formTitle_(meet, kind));
@@ -382,7 +410,8 @@ function syncForms_() {
   });
 
   // Mail's "no answer: Meet #2" group follows the soonest meet still taking answers.
-  const nextOpen = meets.find(m => !m.status && today <= m.availabilityCloses && (getMeetForms_()[m.date] || {}).availability);
+  const nextOpen = meets.find(m => !m.status && (!m.availabilityOpens || m.availabilityOpens <= today) &&
+    today <= m.availabilityCloses && (getMeetForms_()[m.date] || {}).availability);
   const props = PropertiesService.getScriptProperties();
   if (nextOpen) props.setProperty(NEXT_OPEN_PROPERTY, JSON.stringify({ date: nextOpen.date, name: nextOpen.name }));
   else props.deleteProperty(NEXT_OPEN_PROPERTY);
@@ -391,11 +420,12 @@ function syncForms_() {
 }
 
 /*
-  Brings an availability form's event questions up to date (forms made before a change get it
-  too): both picks required, the current event list plus "I don't care", and the page's help text.
-  Only changes what's different, so it's quick when nothing changed.
+  Brings an availability form up to date (forms made before a change get it too): the required
+  Email box, both event picks required, the current event list plus "I don't care", and the
+  event page's help text. Only changes what's different, so it's quick when nothing changed.
 */
 function updateEventQuestions_(form) {
+  setAvailabilityEmail_(form);
   form.getItems().forEach(item => {
     if (item.getType() === FormApp.ItemType.PAGE_BREAK && item.getTitle() === REQUESTS_PAGE_TITLE) {
       const page = item.asPageBreakItem();
@@ -409,9 +439,10 @@ function updateEventQuestions_(form) {
   });
 }
 
-function closedMessage_(meet, kind) {
+function closedMessage_(meet, kind, notOpenYet) {
   if (!meet) return 'This meet is no longer on the schedule. See kettlerunswim.org\'s Meet Schedule.';
   if (meet.status) return `${meet.name} was ${meet.status}. See kettlerunswim.org's Meet Schedule.`;
+  if (notOpenYet) return `Availability for ${meet.name} opens ${prettyDate_(meet.availabilityOpens)}, once the meet before it closes.`;
   return kind === 'availability'
     ? `Availability for ${meet.name} closed on ${prettyDate_(meet.availabilityCloses)}. Plans changed? Talk to Coach.`
     : `${meet.name} is over.`;
@@ -489,7 +520,8 @@ function addNoAnswerGroup_(rows) {
 }
 
 // Every swimmer's newest availability answer for one meet:
-//   "Allen, Mckenzie" → { canSwim, notes, first, second, at } (at = when they answered, in milliseconds)
+//   "Allen, Mckenzie" → { canSwim, notes, first, second, at, email }
+//   (at = when they answered, in milliseconds; email = the address typed into the form)
 function latestAnswers_(meet) {
   const answers = new Map();
   const sh = meetAnswersTab_(meet, 'availability');
@@ -501,6 +533,7 @@ function latestAnswers_(meet) {
     .sort((a, b) => new Date(a[0]) - new Date(b[0])) // oldest first, so the newest wins below
     .forEach(r => answers.set(String(r[col(Q.swimmer)]), {
       at: new Date(r[0]).getTime(),
+      email: String(r[col(EMAIL_COLUMN)] || '').trim().toLowerCase(), // '' for answers from before email was asked
       canSwim: String(r[col(Q.canSwim)] || ''),
       notes: String(r[col(Q.notes)] || ''),
       first: String(r[col(Q.first)] || ''),
@@ -662,6 +695,17 @@ function refreshMeetTab_(sh, meet) {
   sh.getRange(LIST_TOP, 11, n, 6).setValues(list);
   sh.getRange(LIST_TOP, ANSWERED_COLUMN, n, 1).setValues(answered);
 
+  // The "answered from someone else's email" notes, recomputed for every swimmer. A note you
+  // added yourself on a name is left alone.
+  const owners = emailOwners_();
+  const names = sh.getRange(LIST_TOP, 11, n, 1);
+  const notes = names.getNotes().map((note, i) => {
+    const name = String(list[i][0]);
+    if (note[0] && !note[0].startsWith(ANSWER_NOTE_START)) return note;
+    return [name ? answerNote_(name, answers.get(name), owners) : ''];
+  });
+  names.setNotes(notes);
+
   const added = meetSwimmers_().filter(c => !rowOf.has(c.name)).map(c => ({ c, a: answers.get(c.name) }));
   const empty = list.findIndex(r => !r[0]);
   if (added.length && empty >= 0) writeSwimmerRows_(sh, meet, LIST_TOP + empty, added);
@@ -706,6 +750,38 @@ function writeSwimmerRows_(sh, meet, top, rows) {
     ];
   })); // Q, R, S, T (T spills into U–W)
   sh.getRange(top, ANSWERED_COLUMN, rows.length, 1).setValues(rows.map(({ a }) => [a ? new Date(a.at) : '']));
+  const owners = emailOwners_();
+  sh.getRange(top, 11, rows.length, 1).setNotes(rows.map(({ c, a }) => [answerNote_(c.name, a, owners)]));
+}
+
+/*
+  A quiet check on who filled in a swimmer's availability. The form asks for an email (typed, not
+  verified). If that email is on the Roster for a DIFFERENT swimmer or family, the swimmer's name
+  on the meet tab gets a note (the small black triangle in the cell's corner; hover to read it).
+  Nothing is flagged when the email isn't on the Roster at all, so swimmers whose own email you
+  haven't added don't set it off, and siblings who share a parent's email don't either.
+*/
+const ANSWER_NOTE_START = 'Answered from ';
+
+function answerNote_(name, answer, owners) {
+  if (!answer || !answer.email) return '';
+  const owner = owners.get(answer.email);
+  if (!owner || owner.has(name)) return '';
+  return `${ANSWER_NOTE_START}${answer.email}, which is on the Roster for ${[...owner].join(' and ')}, ` +
+    `not ${name}. Worth checking with them.`;
+}
+
+// Every email on the Roster → the swimmers it belongs to (their own email or a parent's).
+function emailOwners_() {
+  const owners = new Map();
+  readRoster_().filter(c => !c.staff && c.first && c.lastName).forEach(c => {
+    const name = `${c.lastName}, ${c.first}`;
+    [c.swimmerEmail, ...c.parents].filter(Boolean).forEach(email => {
+      if (!owners.has(email)) owners.set(email, new Set());
+      owners.get(email).add(name);
+    });
+  });
+  return owners;
 }
 
 // Row 3: when the list last took in form answers, and until when it keeps doing that.

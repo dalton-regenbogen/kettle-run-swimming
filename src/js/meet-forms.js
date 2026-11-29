@@ -1,23 +1,24 @@
-// The meet forms: Availability (swimmers), Sign-out (parents, away meets) and Volunteer (parents).
-// Used by the Meet Schedule page (a card above the schedule) and the home page (inside "Next meet"),
-// so both pages load this file before their own script. (Plain <script> files share their
-// functions: anything defined here can be used by a script loaded after it.)
+// The "Meet forms" card at the top of the Meet Schedule page: Availability (swimmers),
+// Sign-out (parents, meets away from the WARF) and Volunteer (parents, SignUpGenius).
+// The page loads this file before js/meets.js, which calls meetFormsCard(). (Plain <script>
+// files share their functions: anything defined here can be used by a script loaded after it.)
 //
-// When each link shows (the dates are worked out by the build in scripts/data.mjs, so the
-// website and the KR Swim Hub always agree):
-//   Availability  until meet.availabilityCloses (two days before the meet)
-//   Sign-out      only for meets away from the WARF (meet.signOut)
-//   Volunteer     when the meet has a SignUpGenius link (meet.volunteers; "" = link coming soon)
-// None show for a canceled or postponed meet.
-//
-// Only one meet's forms show at a time: the next meet after today (see formsMeet below).
+// Each form shows for one meet at a time, and each row says which meet it's for:
+//   Availability  the meet currently taking answers: from meet.availabilityOpens through
+//                 meet.availabilityCloses. When one meet's availability closes at midnight, the
+//                 next meet's opens, so exactly one is open at a time.
+//   Sign-out      the next meet still to come (through its meet day), if it's away from the WARF
+//   Volunteer     that same next meet, when it has a SignUpGenius link ("" = link coming soon)
+// So in a busy week the card can read "Availability for Meet #2" and "Sign-out for Meet #1".
+// The dates are worked out by the build (scripts/data.mjs), so the website and the KR Swim Hub
+// always agree. Canceled and postponed meets never show.
 //
 // Every meet has its own forms (made by the KR Swim Hub), listed by meet date in
 // assets/data/forms.json: { "2026-12-04": { "availability": "https://…", "signOut": "https://…" } }.
 
 let meetForms = {};
 
-// Reads forms.json once. If it can't be read, the pages simply show no form links.
+// Reads forms.json once. If it can't be read, the page simply shows no form links.
 async function loadMeetForms() {
   try {
     const response = await fetch("./assets/data/forms.json");
@@ -34,56 +35,43 @@ function make(tag, className, text) {
   return element;
 }
 
-// "2026-12-02" → "Dec 2"
+// "2026-12-02" → "Wed, Dec 2"
 function shortDate(iso) {
   const [y, m, d] = iso.split("-").map(Number);
-  return new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return new Date(y, m - 1, d).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 }
 
-// The meet the forms are for right now: the first meet still to come AFTER today. On a meet's
-// own day the forms move on to the next meet, so there's only ever one meet to pick from.
-const formsMeet = (meets, today) => meets.find((meet) => !meet.status && meet.date > today) ?? null;
+// The meet taking availability today, and the next meet still to come (today counts).
+const availabilityMeet = (meets, today) =>
+  meets.find((meet) => !meet.status && (!meet.availabilityOpens || meet.availabilityOpens <= today) && today <= meet.availabilityCloses) ?? null;
+const nextMeet = (meets, today) => meets.find((meet) => !meet.status && meet.date >= today) ?? null;
 
-// That meet's forms, or null when none are open:
-//   { meet, availability, signOut, volunteers } — each a link, null, or "" (volunteers: link coming soon)
-function openForms(meet, today) {
-  if (!meet) return null;
-  const forms = meetForms[meet.date] ?? {};
-  const open = {
-    meet,
-    availability: forms.availability && today <= meet.availabilityCloses ? forms.availability : null,
-    signOut: forms.signOut && meet.signOut ? forms.signOut : null,
-    volunteers: meet.volunteers ?? null,
-  };
-  return open.availability || open.signOut || open.volunteers !== null ? open : null;
+// One form as a bordered row: what it is (over) who it's for. The whole row opens the form in a
+// new tab. Without a link (volunteers: link coming soon) it's grayed out and doesn't open anything.
+function formRow(text, href, who) {
+  const row = make(href ? "a" : "div", `block rounded-lg border border-line px-3 py-2${href ? " hover:border-accent" : ""}`);
+  if (href) {
+    row.href = href;
+    row.target = "_blank";
+    row.rel = "noopener";
+  }
+  row.append(make("span", `block text-[12px] font-semibold md:text-[13px] ${href ? "text-accent" : "text-fg-subtle"}`, text), make("span", "type-small block text-fg-subtle", who));
+  return row;
 }
 
-// The forms as bordered rows (side by side from tablets up): the form's name over who it's for.
-// The whole row opens the form in a new tab. A volunteers placeholder ("") shows grayed out.
-function formChoices(open) {
-  const list = make("div", "grid gap-2 sm:grid-flow-col sm:auto-cols-fr");
-  const choice = (text, href, who) => {
-    const row = make(href ? "a" : "div", `block rounded-lg border border-line px-3 py-2${href ? " hover:border-accent" : ""}`);
-    if (href) {
-      row.href = href;
-      row.target = "_blank";
-      row.rel = "noopener";
-    }
-    row.append(make("span", `block text-[12px] font-semibold md:text-[13px] ${href ? "text-accent" : "text-fg-subtle"}`, text), make("span", "type-small block text-fg-subtle", who));
-    return row;
-  };
-  if (open.availability) list.append(choice("Availability", open.availability, `Swimmers, due ${shortDate(open.meet.availabilityCloses)}`));
-  if (open.signOut) list.append(choice("Sign-out", open.signOut, "Parents, if riding home with you"));
-  if (open.volunteers) list.append(choice("Volunteer", open.volunteers, "Parents, SignUpGenius"));
-  else if (open.volunteers === "") list.append(choice("Volunteer", null, "Parents, link coming soon"));
-  return list;
-}
-
-// Meet Schedule: one card above the schedule with the forms for the meet coming up.
-// Returns null when that meet has no forms open (the page then shows just the schedule).
+// The card, or null when no form is open (the page then shows just the schedule).
 function meetFormsCard(meets, today) {
-  const open = openForms(formsMeet(meets, today), today);
-  if (!open) return null;
+  const rows = [];
+  const answering = availabilityMeet(meets, today);
+  const availability = answering && meetForms[answering.date]?.availability;
+  if (availability) rows.push(formRow(`Availability for ${answering.name}`, availability, `Swimmers, due ${shortDate(answering.availabilityCloses)}`));
+
+  const next = nextMeet(meets, today);
+  const signOut = next?.signOut && meetForms[next.date]?.signOut;
+  if (signOut) rows.push(formRow(`Sign-out for ${next.name}`, signOut, "Parents, if riding home with you"));
+  if (next?.volunteers) rows.push(formRow(`Volunteer at ${next.name}`, next.volunteers, "Parents, SignUpGenius"));
+  else if (next?.volunteers === "") rows.push(formRow(`Volunteer at ${next.name}`, null, "Parents, link coming soon"));
+  if (!rows.length) return null;
 
   const card = make("section", "overflow-hidden rounded-2xl border border-line bg-surface shadow-sm");
   card.setAttribute("aria-labelledby", "forms-heading");
@@ -91,16 +79,13 @@ function meetFormsCard(meets, today) {
   const bar = make("div", "h-9 w-1.5 shrink-0 rounded-full bg-accent");
   bar.setAttribute("aria-hidden", "true");
   const text = make("div");
-  const heading = make("h2", "type-section", `${open.meet.name} forms`);
+  const heading = make("h2", "type-section", "Meet forms");
   heading.id = "forms-heading";
-  text.append(heading, make("p", "type-small text-fg-muted", `${open.meet.day}, ${open.meet.type} at ${open.meet.locationFull}`));
+  text.append(heading, make("p", "type-small text-fg-muted", "Swimmers: tell Coach if you can swim and which events you'd like. Parents: sign out your swimmer if they're riding home with you."));
   header.append(bar, text);
 
-  const body = make("div", "p-4 md:p-5");
-  body.append(
-    make("p", "type-small mb-3 text-fg-muted", "Swimmers: tell Coach if you can swim and which events you'd like. Parents: sign out your swimmer if they're riding home with you."),
-    formChoices(open),
-  );
-  card.append(header, body);
+  const list = make("div", "grid gap-2 p-4 sm:grid-flow-col sm:auto-cols-fr md:p-5");
+  list.append(...rows);
+  card.append(header, list);
   return card;
 }
