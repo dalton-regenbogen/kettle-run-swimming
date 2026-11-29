@@ -129,6 +129,22 @@ answer for the wrong meet, and there's still nothing to copy or rename each week
 | **Meet #1 Availability (Fri, Dec 4)** | every meet | Email (typed, required; see `AVAILABILITY_EMAIL` in `Meets.gs`), swimmer, can you swim, anything Coach should know. Yes → a second page with 1st and 2nd choice event, both required ("I don't care" is a choice) | one meet at a time (below) |
 | **Meet #1 Sign-out (Fri, Dec 4)** | meets **not at the WARF** | Email, swimmer(s) (siblings: check each), who consents, released to, acknowledgement | until the end of meet day |
 
+**Changing a form's dates (making it live or not):** edit that meet in
+`src/assets/meets/meets-YYYY-YYYY.json` and push. Add either or both:
+
+```json
+"availabilityOpens": "2026-12-01",
+"availabilityCloses": "2026-12-04"
+```
+
+- Open early: an earlier `availabilityOpens`. Close early or keep it shut: an earlier `availabilityCloses`.
+- Take down all of a meet's forms: `"status": "postponed"` (or `"canceled"`).
+- Delete the line to go back to the automatic date.
+- The website follows in about a minute; the forms themselves within the hour (the hub checks
+  every hour), or right away with **Meets → Update forms now**.
+- The build stops with a plain message if the dates don't make sense (opens after it closes,
+  closes after the meet). If two meets' availability overlap, both show on the website.
+
 **When availability is open:** exactly one meet at a time. A meet's availability closes two days
 before it (a Friday meet closes Wednesday night), and the next meet's opens the next morning. For
 meets close together, give a meet its own last day in the meet file, like Meet #2's
@@ -147,7 +163,7 @@ checks the dates line up. For 2026-27:
   You don't need to open them: the meet's tab shows the answers. (To look anyway: View → Hidden sheets.)
 - **Newest answer counts.** A swimmer whose plans change fills in the form again.
 
-**Every night (around 12–1 AM)** the hub:
+**Every hour** the hub opens and closes forms by the meet file's dates. **Every night (around 12–1 AM)** it also:
 - keeps every open form's questions current (a change to the event list or wording in `Meets.gs`
   reaches forms already made).
 - refreshes the swimmer list on every open form: **Active** Roster swimmers, as "Last, First".

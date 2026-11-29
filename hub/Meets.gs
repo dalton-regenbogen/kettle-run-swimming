@@ -306,12 +306,24 @@ function meetAnswersTab_(meet, kind) {
   return saved ? answersTabFor_(saved.id) : null;
 }
 
-// Turns on nightlyMeets() around 12–1 AM. Running it again never makes a second copy.
+/*
+  Turns on the two schedules (safe to run again: it never makes a second copy):
+    nightlyMeets()  around 12–1 AM: makes forms for new meets, opens/closes forms, updates meet tabs
+    hourlyForms()   every hour: opens/closes forms only, so a date you change in the meet file
+                    reaches the forms within an hour of pushing (the website changes in a minute)
+  Set up season and Meets → Update forms now both run this.
+*/
 function installNightly_() {
   ScriptApp.getProjectTriggers()
-    .filter(t => t.getHandlerFunction() === 'nightlyMeets')
+    .filter(t => ['nightlyMeets', 'hourlyForms'].includes(t.getHandlerFunction()))
     .forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('nightlyMeets').timeBased().everyDays(1).atHour(0).nearMinute(15).inTimezone(TIME_ZONE).create();
+  ScriptApp.newTrigger('hourlyForms').timeBased().everyHours(1).create();
+}
+
+// Every hour: open and close forms by the meet file's dates (nothing else).
+function hourlyForms() {
+  syncForms_();
 }
 
 function getMeetForms_() {
@@ -367,6 +379,7 @@ function nightlyMeets() {
 
 // Meets → Update forms now (after adding a swimmer, or changing a meet).
 function updateFormsNow() {
+  installNightly_(); // (re)turns on the nightly and hourly updates
   const made = ensureMeetForms_();
   const summary = syncForms_();
   const ui = SpreadsheetApp.getUi();

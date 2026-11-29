@@ -6,7 +6,8 @@
 // Each form shows for one meet at a time, and each row says which meet it's for:
 //   Availability  the meet currently taking answers: from meet.availabilityOpens through
 //                 meet.availabilityCloses. When one meet's availability closes at midnight, the
-//                 next meet's opens, so exactly one is open at a time.
+//                 next meet's opens, so normally one is open at a time. (Both dates can be set by
+//                 hand in the meet file; if two meets are open at once, both rows show.)
 //   Sign-out      the next meet still to come (through its meet day), if it's away from the WARF
 //   Volunteer     that same next meet, when it has a SignUpGenius link ("" = link coming soon)
 // So in a busy week the card can read "Availability for Meet #2" and "Sign-out for Meet #1".
@@ -41,9 +42,10 @@ function shortDate(iso) {
   return new Date(y, m - 1, d).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
 }
 
-// The meet taking availability today, and the next meet still to come (today counts).
-const availabilityMeet = (meets, today) =>
-  meets.find((meet) => !meet.status && (!meet.availabilityOpens || meet.availabilityOpens <= today) && today <= meet.availabilityCloses) ?? null;
+// The meets taking availability today (normally one; two only if a meet's "availabilityOpens" in
+// the meet file opens it before the one before has closed), and the next meet still to come.
+const availabilityMeets = (meets, today) =>
+  meets.filter((meet) => !meet.status && (!meet.availabilityOpens || meet.availabilityOpens <= today) && today <= meet.availabilityCloses);
 const nextMeet = (meets, today) => meets.find((meet) => !meet.status && meet.date >= today) ?? null;
 
 // One form as a bordered row: what it is (over) who it's for. The whole row opens the form in a
@@ -62,9 +64,10 @@ function formRow(text, href, who) {
 // The card, or null when no form is open (the page then shows just the schedule).
 function meetFormsCard(meets, today) {
   const rows = [];
-  const answering = availabilityMeet(meets, today);
-  const availability = answering && meetForms[answering.date]?.availability;
-  if (availability) rows.push(formRow(`Availability for ${answering.name}`, availability, `Swimmers, due ${shortDate(answering.availabilityCloses)}`));
+  for (const answering of availabilityMeets(meets, today)) {
+    const availability = meetForms[answering.date]?.availability;
+    if (availability) rows.push(formRow(`Availability for ${answering.name}`, availability, `Swimmers, due ${shortDate(answering.availabilityCloses)}`));
+  }
 
   const next = nextMeet(meets, today);
   const signOut = next?.signOut && meetForms[next.date]?.signOut;

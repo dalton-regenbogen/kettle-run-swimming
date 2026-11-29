@@ -128,15 +128,20 @@ export function expandMeets(source, { schools, pools }, problems, file) {
       problems.add(file, where, `"volunteers" should be the full SignUpGenius link, starting with https:// (or "" until you have it). Got ${JSON.stringify(meet.volunteers)}.`);
     }
 
-    // Optional: a different last day for availability than the usual two days before.
+    // Optional: availability dates of your own, instead of the automatic ones (see addFormDetails).
     if (meet.availabilityCloses !== undefined) {
       if (!checkDate(meet.availabilityCloses, problems, file, where, "availabilityCloses")) return;
       if (ok && meet.availabilityCloses >= meet.date) problems.add(file, where, `"availabilityCloses" (${meet.availabilityCloses}) has to be before the meet (${meet.date}).`);
+    }
+    if (meet.availabilityOpens !== undefined) {
+      if (!checkDate(meet.availabilityOpens, problems, file, where, "availabilityOpens")) return;
+      if (ok && meet.availabilityOpens >= meet.date) problems.add(file, where, `"availabilityOpens" (${meet.availabilityOpens}) has to be before the meet (${meet.date}).`);
     }
 
     if (!ok) return;
     meets.push({
       ...(meet.availabilityCloses ? { closesOverride: meet.availabilityCloses } : {}),
+      ...(meet.availabilityOpens ? { opensOverride: meet.availabilityOpens } : {}),
       date: meet.date,
       type: meet.type,
       ...(meet.status ? { status: meet.status } : {}),
@@ -170,7 +175,8 @@ export function expandMeets(source, { schools, pools }, problems, file) {
                         a Dec 4 meet), unless the meet file gives its own "availabilityCloses"
     availabilityOpens   the first day: the day after the previous meet's availability closed, so
                         exactly one meet takes availability at a time (null for the first meet:
-                        open from the start). Canceled and postponed meets are skipped over.
+                        open from the start), unless the meet file gives its own "availabilityOpens".
+                        Canceled and postponed meets are skipped over.
     signOut             true when the meet isn't at the WARF (set above)
   Regular season meets are numbered in date order, counting canceled ones, so a cancellation
   never renumbers the meets after it.
@@ -187,7 +193,9 @@ function addFormDetails(meets, problems, file) {
     meet.day = when;
     meet.formLabel = `${meet.name} · ${when}${where}`;
     meet.availabilityCloses = meet.closesOverride ?? isoDate(addDays(day, -AVAILABILITY_CLOSES_DAYS_BEFORE));
+    const opensOverride = meet.opensOverride;
     delete meet.closesOverride;
+    delete meet.opensOverride;
     meet.availabilityOpens = null;
     if (meet.status) continue; // a canceled meet takes no availability, so it doesn't move the chain
     if (previousCloses) {
@@ -195,6 +203,12 @@ function addFormDetails(meets, problems, file) {
         problems.add(file, meet.date, `availability would close (${meet.availabilityCloses}) before the meet before it closes (${previousCloses}). Give one of them a different "availabilityCloses".`);
       }
       meet.availabilityOpens = isoDate(addDays(parseDate(previousCloses), 1));
+    }
+    // Your own opening day wins. Opening before the meet before closes is fine: for those days
+    // both meets take availability, and the website shows both.
+    if (opensOverride) meet.availabilityOpens = opensOverride;
+    if (meet.availabilityOpens && meet.availabilityOpens > meet.availabilityCloses) {
+      problems.add(file, meet.date, `availability would open (${meet.availabilityOpens}) after it closes (${meet.availabilityCloses}). Change "availabilityOpens" or "availabilityCloses".`);
     }
     previousCloses = meet.availabilityCloses;
   }
