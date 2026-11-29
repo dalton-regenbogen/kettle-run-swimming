@@ -8,7 +8,8 @@
       "opponents": ["BDHS", "LHS", "MHS"],
       "homeAway": "Away",
       "host": "Brentsville",
-      "pool": "PWAC"
+      "pool": "PWAC",
+      "volunteers": ""
     },
     {
       "date": "2026-12-08",
@@ -17,7 +18,8 @@
       "opponents": ["SHS"],
       "homeAway": "Away",
       "host": "Sherando",
-      "pool": "WRC"
+      "pool": "WRC",
+      "volunteers": ""
     },
     {
       "date": "2026-12-12",
@@ -26,7 +28,8 @@
       "opponents": ["JWHS", "MBHS"],
       "homeAway": "Away",
       "host": "James Wood",
-      "pool": "WRC"
+      "pool": "WRC",
+      "volunteers": ""
     },
     {
       "date": "2026-12-18",
@@ -35,7 +38,8 @@
       "opponents": ["FHS", "MBHS"],
       "homeAway": "Away",
       "host": "Fauquier",
-      "pool": "WARF"
+      "pool": "WARF",
+      "volunteers": ""
     },
     {
       "date": "2027-01-08",
@@ -44,7 +48,8 @@
       "opponents": ["MHS"],
       "homeAway": "Away",
       "host": "Meridian",
-      "pool": "MHAF"
+      "pool": "MHAF",
+      "volunteers": ""
     },
     {
       "date": "2027-01-16",
@@ -53,7 +58,8 @@
       "opponents": ["FHS", "LHS"],
       "homeAway": "Home",
       "host": "Kettle Run",
-      "pool": "WARF"
+      "pool": "WARF",
+      "volunteers": ""
     },
     {
       "date": "2027-01-23",
@@ -62,7 +68,8 @@
       "opponents": ["FHS", "SHS", "JHHS"],
       "homeAway": "Home",
       "host": "Kettle Run",
-      "pool": "WARF"
+      "pool": "WARF",
+      "volunteers": ""
     },
     {
       "date": "2027-01-29",
@@ -71,7 +78,8 @@
       "opponents": ["Northwestern District"],
       "homeAway": "Neutral",
       "host": "Brentsville",
-      "pool": "PWAC"
+      "pool": "PWAC",
+      "volunteers": ""
     },
     {
       "date": "2027-02-06",
@@ -80,7 +88,8 @@
       "opponents": ["Class 3 Region B"],
       "homeAway": "Neutral",
       "host": "Maggie L. Walker",
-      "pool": "CSAC"
+      "pool": "CSAC",
+      "volunteers": ""
     },
     {
       "date": "2027-02-17",
@@ -89,7 +98,8 @@
       "opponents": ["VHSL Class 3"],
       "homeAway": "Neutral",
       "host": "Maggie L. Walker",
-      "pool": "CSAC"
+      "pool": "CSAC",
+      "volunteers": ""
     }
   ]
 }

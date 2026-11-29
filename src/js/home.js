@@ -182,8 +182,9 @@ function joinCard(season, items, today, practiceWeeks) {
 }
 
 // The next meet's open forms as rows under its details, or null when none are open.
-function nextMeetForms(meet, today) {
-  const open = openForms(meet, today);
+// Only when it's the meet the forms are for (js/meet-forms.js): on meet day they've moved on.
+function nextMeetForms(meets, meet, today) {
+  const open = meet === formsMeet(meets, today) ? openForms(meet, today) : null;
   if (!open) return null;
   const choices = formChoices(open);
   choices.classList.add("mt-3");
@@ -246,7 +247,7 @@ function thisWeekCard(today, meets, practiceWeeks) {
         mainLine(next.type),
         grayLine(isChampionship(next) ? opponentNames(next) : `vs ${opponentNames(next)}`),
         grayLine(`${next.homeAway} at ${next.locationFull}`),
-        nextMeetForms(next, today), // Availability / Sign-out / Volunteer rows (js/meet-forms.js)
+        nextMeetForms(meets, next, today), // Availability / Sign-out / Volunteer rows (js/meet-forms.js)
       ].filter(Boolean)
     : [grayLine("No more meets this season.")];
 

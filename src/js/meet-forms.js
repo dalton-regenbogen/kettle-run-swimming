@@ -6,9 +6,11 @@
 // When each link shows (the dates are worked out by the build in scripts/data.mjs, so the
 // website and the KR Swim Hub always agree):
 //   Availability  until meet.availabilityCloses (two days before the meet)
-//   Sign-out      until meet day, only for meets away from the WARF (meet.signOut)
-//   Volunteer     until meet day, when the meet has a SignUpGenius link (meet.volunteers)
+//   Sign-out      only for meets away from the WARF (meet.signOut)
+//   Volunteer     when the meet has a SignUpGenius link (meet.volunteers; "" = link coming soon)
 // None show for a canceled or postponed meet.
+//
+// Only one meet's forms show at a time: the next meet after today (see formsMeet below).
 //
 // Every meet has its own forms (made by the KR Swim Hub), listed by meet date in
 // assets/data/forms.json: { "2026-12-04": { "availability": "https://…", "signOut": "https://…" } }.
@@ -38,10 +40,14 @@ function shortDate(iso) {
   return new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-// One meet's open forms: { meet, availability, signOut, volunteers } (each a link or null),
-// or null when the meet has none open right now.
+// The meet the forms are for right now: the first meet still to come AFTER today. On a meet's
+// own day the forms move on to the next meet, so there's only ever one meet to pick from.
+const formsMeet = (meets, today) => meets.find((meet) => !meet.status && meet.date > today) ?? null;
+
+// That meet's forms, or null when none are open:
+//   { meet, availability, signOut, volunteers } — each a link, null, or "" (volunteers: link coming soon)
 function openForms(meet, today) {
-  if (meet.status || meet.date < today) return null;
+  if (!meet) return null;
   const forms = meetForms[meet.date] ?? {};
   const open = {
     meet,
@@ -49,35 +55,35 @@ function openForms(meet, today) {
     signOut: forms.signOut && meet.signOut ? forms.signOut : null,
     volunteers: meet.volunteers ?? null,
   };
-  return open.availability || open.signOut || open.volunteers ? open : null;
+  return open.availability || open.signOut || open.volunteers !== null ? open : null;
 }
 
-// A meet's forms as a stack of bordered rows: the form's name on the left (the whole row opens
-// the form in a new tab), who it's for on the right.
+// The forms as bordered rows (side by side from tablets up): the form's name over who it's for.
+// The whole row opens the form in a new tab. A volunteers placeholder ("") shows grayed out.
 function formChoices(open) {
-  const list = make("div", "flex flex-col gap-2");
+  const list = make("div", "grid gap-2 sm:grid-flow-col sm:auto-cols-fr");
   const choice = (text, href, who) => {
-    const row = make("a", "flex items-baseline justify-between gap-3 rounded-lg border border-line px-3 py-2 hover:border-accent");
-    row.href = href;
-    row.target = "_blank";
-    row.rel = "noopener";
-    row.append(make("span", "text-[12px] font-semibold text-accent md:text-[13px]", text), make("span", "type-small text-right text-fg-subtle", who));
+    const row = make(href ? "a" : "div", `block rounded-lg border border-line px-3 py-2${href ? " hover:border-accent" : ""}`);
+    if (href) {
+      row.href = href;
+      row.target = "_blank";
+      row.rel = "noopener";
+    }
+    row.append(make("span", `block text-[12px] font-semibold md:text-[13px] ${href ? "text-accent" : "text-fg-subtle"}`, text), make("span", "type-small block text-fg-subtle", who));
     return row;
   };
-  if (open.availability) list.append(choice("Availability", open.availability, `Swimmers · due ${shortDate(open.meet.availabilityCloses)}`));
-  if (open.signOut) list.append(choice("Sign-out", open.signOut, "Parents · if riding home with you"));
-  if (open.volunteers) list.append(choice("Volunteer", open.volunteers, "Parents · SignUpGenius"));
+  if (open.availability) list.append(choice("Availability", open.availability, `Swimmers, due ${shortDate(open.meet.availabilityCloses)}`));
+  if (open.signOut) list.append(choice("Sign-out", open.signOut, "Parents, if riding home with you"));
+  if (open.volunteers) list.append(choice("Volunteer", open.volunteers, "Parents, SignUpGenius"));
+  else if (open.volunteers === "") list.append(choice("Volunteer", null, "Parents, link coming soon"));
   return list;
 }
 
-// "Fri, Dec 4"
-const meetDay = (meet) => meet.formLabel.split(" · ")[1];
-
-// Meet Schedule: a card with the next two meets that have forms open, side by side on desktop.
-// Returns null when no meet has forms open (the page then shows just the schedule).
+// Meet Schedule: one card above the schedule with the forms for the meet coming up.
+// Returns null when that meet has no forms open (the page then shows just the schedule).
 function meetFormsCard(meets, today) {
-  const items = meets.map((meet) => openForms(meet, today)).filter(Boolean).slice(0, 2);
-  if (!items.length) return null;
+  const open = openForms(formsMeet(meets, today), today);
+  if (!open) return null;
 
   const card = make("section", "overflow-hidden rounded-2xl border border-line bg-surface shadow-sm");
   card.setAttribute("aria-labelledby", "forms-heading");
@@ -85,22 +91,16 @@ function meetFormsCard(meets, today) {
   const bar = make("div", "h-9 w-1.5 shrink-0 rounded-full bg-accent");
   bar.setAttribute("aria-hidden", "true");
   const text = make("div");
-  const heading = make("h2", "type-section", "Meet forms: availability and sign-out");
+  const heading = make("h2", "type-section", `${open.meet.name} forms`);
   heading.id = "forms-heading";
-  text.append(heading, make("p", "type-small text-fg-muted", "Swimmers: tell Coach if you can swim and which events you'd like. Parents: sign out your swimmer if they're riding home with you."));
+  text.append(heading, make("p", "type-small text-fg-muted", `${open.meet.day}, ${open.meet.type} at ${open.meet.locationFull}`));
   header.append(bar, text);
 
-  const grid = make("div", `grid divide-y divide-line md:divide-y-0${items.length > 1 ? " md:grid-cols-2 md:divide-x" : ""}`);
-  for (const open of items) {
-    const box = make("div", "p-4 md:p-5");
-    box.append(
-      make("p", "type-label mb-1 font-semibold text-accent", open.meet.name),
-      make("p", "text-[12px] font-medium md:text-[13px]", `${meetDay(open.meet)} · ${open.meet.type}`),
-      make("p", "type-small mb-3 text-fg-subtle", open.meet.locationFull),
-      formChoices(open),
-    );
-    grid.append(box);
-  }
-  card.append(header, grid);
+  const body = make("div", "p-4 md:p-5");
+  body.append(
+    make("p", "type-small mb-3 text-fg-muted", "Swimmers: tell Coach if you can swim and which events you'd like. Parents: sign out your swimmer if they're riding home with you."),
+    formChoices(open),
+  );
+  card.append(header, body);
   return card;
 }

@@ -123,8 +123,9 @@ export function expandMeets(source, { schools, pools }, problems, file) {
       }
     }
 
-    if (meet.volunteers !== undefined && !/^https:\/\/\S+$/.test(meet.volunteers)) {
-      problems.add(file, where, `"volunteers" should be the full SignUpGenius link, starting with https:// (got ${JSON.stringify(meet.volunteers)}).`);
+    // "" is a placeholder: the website shows "Volunteer, link coming soon" until the link is added.
+    if (meet.volunteers !== undefined && meet.volunteers !== "" && !/^https:\/\/\S+$/.test(meet.volunteers)) {
+      problems.add(file, where, `"volunteers" should be the full SignUpGenius link, starting with https:// (or "" until you have it). Got ${JSON.stringify(meet.volunteers)}.`);
     }
 
     if (!ok) return;
@@ -141,7 +142,7 @@ export function expandMeets(source, { schools, pools }, problems, file) {
       startTime: startTime ?? "00:00",
       seasonDesignation: championship ? "Post Season" : "Regular Season",
       signOut: meet.pool !== HOME_POOL,
-      ...(meet.volunteers ? { volunteers: meet.volunteers } : {}),
+      ...(meet.volunteers !== undefined ? { volunteers: meet.volunteers } : {}),
       ...(meet.results ? { results: meet.results } : {}),
     });
   });
@@ -155,7 +156,9 @@ export function expandMeets(source, { schools, pools }, problems, file) {
   The details the team forms (and the KR Swim Hub) need, worked out here once so the website
   and the hub always agree:
     name                "Meet #3", or "Districts" / "Regionals" / "States" for championships
-    formLabel           "Meet #3 · Sat, Dec 12 · James Wood" (the hub titles the meet's forms from it)
+    day                 "Sat, Dec 12" (form titles and the forms card)
+    formLabel           "Meet #3 · Sat, Dec 12 · James Wood" (only read by the first version of the hub's
+                        code; safe to remove once the hub's Meets.gs is the November 27 version or newer)
     availabilityCloses  the last day swimmers can answer, like "2026-12-02" for a Dec 4 meet
     signOut             true when the meet isn't at the WARF (set above)
   Regular season meets are numbered in date order, counting canceled ones, so a cancellation
@@ -169,6 +172,7 @@ function addFormDetails(meets) {
     const day = parseDate(meet.date);
     const when = `${DAYS[day.getUTCDay()].slice(0, 3)}, ${MONTHS[day.getUTCMonth()]} ${day.getUTCDate()}`;
     const where = championship ? "" : ` · ${meet.homeAway === "Home" ? "Home" : meet.hostSchool}`;
+    meet.day = when;
     meet.formLabel = `${meet.name} · ${when}${where}`;
     meet.availabilityCloses = isoDate(addDays(day, -AVAILABILITY_CLOSES_DAYS_BEFORE));
   }

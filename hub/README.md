@@ -111,6 +111,14 @@ left, so anything added on the right never shifts it.
 - **Missing forms:** pick the `missing forms` group to email only the families who still owe a form. It disappears once every box is ticked.
 - **Older sheets:** a single "Parent Emails" column (comma list) still works. Set up tabs adds the new columns on the right without moving anything.
 
+## Tidy tabs
+
+**KR Hub → Tidy tabs** puts the Sheet in order: Roster, Sent emails, Log, Jackets, then the meet tabs.
+It deletes answer tabs from forms the hub no longer uses (moving those forms to the Drive trash),
+and hides the working tabs: **Draft** (Mail's saved draft), **Meet template**, and each meet form's
+answers tab. Any other tab is listed first, and you choose whether to delete it. To look at a
+hidden tab: View → Hidden sheets.
+
 ## Meets: a form per meet
 
 Every meet gets its own forms, made by the hub. Each form is about one meet only, so nobody can
@@ -118,11 +126,11 @@ answer for the wrong meet, and there's still nothing to copy or rename each week
 
 | Form | For | Asks | Open until |
 |---|---|---|---|
-| **Meet #1 Availability · Fri, Dec 4** | every meet | Swimmer, can you swim, anything Coach should know. Yes → a second page with 1st and 2nd choice event, both required ("I don't care" is a choice) | two days before (a Friday meet closes Wednesday night) |
-| **Meet #1 Sign-out · Fri, Dec 4** | meets **not at the WARF** | Swimmer(s) (siblings: check each), who consents, released to, acknowledgement | the end of meet day |
+| **Meet #1 Availability (Fri, Dec 4)** | every meet | Swimmer, can you swim, anything Coach should know. Yes → a second page with 1st and 2nd choice event, both required ("I don't care" is a choice) | two days before (a Friday meet closes Wednesday night) |
+| **Meet #1 Sign-out (Fri, Dec 4)** | meets **not at the WARF** | Swimmer(s) (siblings: check each), who consents, released to, acknowledgement | the end of meet day |
 
 - The forms live in one Drive folder, **KR Swim Hub forms 2026-2027**.
-- Each saves its answers into its own **hidden** tab here ("Meet #1 · Availability answers").
+- Each saves its answers into its own **hidden** tab here ("Meet #1 Availability answers").
   You don't need to open them: the meet's tab shows the answers. (To look anyway: View → Hidden sheets.)
 - **Newest answer counts.** A swimmer whose plans change fills in the form again.
 
@@ -142,11 +150,16 @@ works out each meet's name ("Meet #3", "Districts"), its deadline and whether it
 and the hub reads those. Change a meet in `src/assets/meets/meets-YYYY-YYYY.json`, push, and the
 forms follow that night. (A meet whose date changes gets new forms; the old date's forms close.)
 
-**On the website:** the Meet Schedule has a **Meet forms** card above the schedule with the next two
-meets that have forms open, and the home page's Next meet shows the same. Each meet lists
-**Availability** (until its deadline), **Sign-out** (away from the WARF) and **Volunteer** (when the
-meet has a SignUpGenius link: add `"volunteers": "https://…"` to that meet), each labeled with who
-it's for. Share the schedule page once, or post a single meet's form link in the group chat.
+**On the website:** the Meet Schedule has one **"Meet #1 forms"** card above the schedule, for the
+next meet only, and the home page's Next meet shows the same forms. On a meet's own day the card
+moves on to the next meet. It lists **Availability** (until its deadline), **Sign-out** (away from
+the WARF) and **Volunteer**, each labeled with who it's for. Share the schedule page once, or post a
+meet's form link in the group chat.
+
+**Volunteers (SignUpGenius):** every meet in `src/assets/meets/meets-YYYY-YYYY.json` has
+`"volunteers": ""`. While it's empty the card shows a grayed "Volunteer, link coming soon". Paste the
+meet's SignUpGenius link between the quotes and push, and it becomes a real link. Delete the line
+for a meet that has no sign-up.
 
 ### Set up the season (once a year)
 
@@ -168,7 +181,8 @@ The next season, Set up season asks first, then makes a new folder; last season'
 The night a meet's availability closes (a Friday meet: early Thursday morning), the hub makes a
 tab named after it ("Meet #1", "Districts"). Nothing to copy or rename.
 
-- **Top:** going (boys, girls), not going, no answer. Updates as you change Going.
+- **Top:** going (boys, girls), not going, no answer. Updates as you change Going. If some swimmers
+  going have no Team on the Roster, it says how many (fill Team in, then update the tab).
 - **A–I, the entries grid:** the same layout as last season's entries sheets. Pick names from the
   dropdowns: they list only swimmers marked **Going = Yes**, boys in boys' events, girls in girls'.
 - **K–W, the swimmers:** Team, **Going** (copied from the meet's availability answers, then yours to change), their 1st/2nd
@@ -179,8 +193,14 @@ tab named after it ("Meet #1", "Districts"). Nothing to copy or rename.
 - Someone not on the list (forgot to answer, new swimmer)? Type their name in the next empty row
   of K ("Last, First") and set Going to Yes.
 
-Want to start entries before the deadline? **Meets → Make next meet's tab now** (it copies the
-answers so far; make it again later to pick up new ones, which replaces the tab).
+**It keeps itself up to date until meet day.** Every night, the swimmer list takes in new form
+answers and new Roster swimmers (added at the bottom), and Team is recopied from the Roster.
+Your entries are never touched, and neither are your changes in the list, unless that swimmer
+sends a newer answer: then their row shows it.
+
+**Starting entries early:** **Meets → Make or update next meet's tab** makes the tab now. Work in it
+as much as you like; it keeps taking in answers until the deadline (nightly, or run the same menu
+item to update it right away). Nothing to refresh or rebuild.
 
 The layout comes from a hidden **Meet template** tab. To change every future meet's grid (say, add
 Relay C rows): View → Hidden sheets → Meet template, add or remove rows, hide it again.

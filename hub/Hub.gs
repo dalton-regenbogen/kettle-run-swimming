@@ -36,12 +36,13 @@ function onOpen() {
     .addItem('Open KR Swim Hub', 'showHubLink')
     .addSeparator()
     .addSubMenu(ui.createMenu('Meets')       // Meets.gs
-      .addItem('Make next meet\'s tab now', 'makeNextMeetTabNow')
+      .addItem('Make or update next meet\'s tab', 'makeOrUpdateNextMeetTab')
       .addItem('Update forms now', 'updateFormsNow')
       .addItem('Show website links', 'showFormsJson')
       .addSeparator()
       .addItem('Set up season (once a year)', 'setupSeason'))
     .addSeparator()
+    .addItem('Tidy tabs', 'tidyTabs')
     .addItem('Set up tabs', 'setupSheets')
     .addToUi();
 }
@@ -58,6 +59,77 @@ function showHubLink() {
 function setupSheets() {
   setupRoster_(); // Roster.gs
   setupMail_();   // Mail.gs
+}
+
+
+/***** TIDY TABS *****/
+
+// The tabs you work in, in this order, then each meet's tab (in meet order).
+const FIRST_TABS = ['Roster', 'Sent emails', 'Log', 'Jackets'];
+
+/*
+  KR Hub → Tidy tabs. Puts the Sheet back in order:
+    - deletes answer tabs from forms the hub no longer uses (the old season-wide forms, test
+      forms…), and moves those forms to the Drive trash (kept 30 days)
+    - hides the working tabs you don't need to open: Draft (Mail's saved draft), Meet template,
+      and each meet form's answers tab (the meet tab shows those answers)
+    - orders the rest: Roster, Sent emails, Log, Jackets, then the meet tabs
+  Any other tab it doesn't know is listed first, and you choose whether to delete those too.
+*/
+function tidyTabs() {
+  const ss = SpreadsheetApp.getActive();
+  const ui = SpreadsheetApp.getUi();
+  const hubForms = Object.values(getMeetForms_()).flatMap(forms => Object.values(forms).map(saved => saved.id));
+  const tabs = ss.getSheets().map(sh => ({ sh, name: sh.getName(), formUrl: sh.getFormUrl() || '' }));
+  const isHubAnswers = t => hubForms.some(id => t.formUrl.includes(id));
+
+  const meetNames = fetchSeason_().meets.map(m => m.name);
+  const hiddenNames = [DRAFT_SHEET, MEET_TEMPLATE_SHEET];
+  const known = new Set([...FIRST_TABS, ...meetNames, ...hiddenNames]);
+  const oldAnswers = tabs.filter(t => t.formUrl && !isHubAnswers(t));
+  const others = tabs.filter(t => !t.formUrl && !known.has(t.name));
+
+  const list = items => items.map(t => `   ${t.name}`).join('\n');
+  const answer = ui.alert('Tidy tabs',
+    (oldAnswers.length ? `Delete these old form answer tabs (their forms go to the Drive trash):\n${list(oldAnswers)}\n\n` : '') +
+    'Hide Draft, Meet template and each meet form\'s answers tab, and put the rest in order: ' +
+    `${FIRST_TABS.join(', ')}, then the meet tabs.\n\n` +
+    (others.length
+      ? `These other tabs aren't part of the hub:\n${list(others)}\n\nYes: delete them too.   No: keep them (they go after the meet tabs).   Cancel: change nothing.`
+      : 'OK to go ahead?'),
+    others.length ? ui.ButtonSet.YES_NO_CANCEL : ui.ButtonSet.OK_CANCEL);
+  if (answer === ui.Button.CANCEL || answer === ui.Button.CLOSE) return;
+  const deleteOthers = answer === ui.Button.YES;
+
+  const problems = [];
+  oldAnswers.forEach(t => {
+    try {
+      const form = FormApp.openByUrl(t.formUrl);
+      form.removeDestination();
+      DriveApp.getFileById(form.getId()).setTrashed(true);
+    } catch (e) {} // the form is already gone: just the tab to delete
+    try { ss.deleteSheet(t.sh); } catch (e) { problems.push(`${t.name}: ${e.message}`); }
+  });
+  if (deleteOthers) others.forEach(t => {
+    try { ss.deleteSheet(t.sh); } catch (e) { problems.push(`${t.name}: ${e.message}`); }
+  });
+
+  // Hide the working tabs.
+  ss.getSheets().forEach(sh => {
+    if (hiddenNames.includes(sh.getName()) || isHubAnswers({ formUrl: sh.getFormUrl() || '' })) sh.hideSheet();
+  });
+
+  // Order the visible tabs; hidden ones end up after them.
+  const order = [...FIRST_TABS, ...meetNames, ...(deleteOthers ? [] : others.map(t => t.name))];
+  let position = 1;
+  order.forEach(name => {
+    const sh = ss.getSheetByName(name);
+    if (!sh || sh.isSheetHidden()) return;
+    ss.setActiveSheet(sh);
+    ss.moveActiveSheet(position++);
+  });
+  if (ss.getSheetByName('Roster')) ss.setActiveSheet(ss.getSheetByName('Roster'));
+  if (problems.length) ui.alert('Some tabs couldn\'t be deleted', problems.join('\n'), ui.ButtonSet.OK);
 }
 
 
