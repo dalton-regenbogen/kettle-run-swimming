@@ -10,7 +10,8 @@
 //                 hand in the meet file; if two meets are open at once, both rows show.)
 //   Sign-out      the next meet still to come (through its meet day), if it's away from the WARF
 //   Volunteer     that same next meet, when it has a SignUpGenius link ("" = link coming soon)
-// So in a busy week the card can read "Availability for Meet #2" and "Sign-out for Meet #1".
+// The card groups them by meet: a row per meet, its forms beside it. In a busy week that's two
+// rows (Meet #1 with its sign-out and volunteers, Meet #2 with its availability); otherwise one.
 // The dates are worked out by the build (scripts/data.mjs), so the website and the KR Swim Hub
 // always agree. Canceled and postponed meets never show.
 //
@@ -61,20 +62,58 @@ function formRow(text, href, who) {
   return row;
 }
 
-// The card, or null when no form is open (the page then shows just the schedule).
-function meetFormsCard(meets, today) {
-  const rows = [];
-  for (const answering of availabilityMeets(meets, today)) {
-    const availability = meetForms[answering.date]?.availability;
-    if (availability) rows.push(formRow(`Availability for ${answering.name}`, availability, `Swimmers, due ${shortDate(answering.availabilityCloses)}`));
+// Every open form as data: { kind, meet, href (null = link coming soon), title, who }.
+function openFormsList(meets, today) {
+  const forms = [];
+  for (const meet of availabilityMeets(meets, today)) {
+    const href = meetForms[meet.date]?.availability;
+    if (href) forms.push({ kind: "availability", meet, href, title: "Availability", who: `Swimmers, due ${shortDate(meet.availabilityCloses)}` });
   }
-
   const next = nextMeet(meets, today);
   const signOut = next?.signOut && meetForms[next.date]?.signOut;
-  if (signOut) rows.push(formRow(`Sign-out for ${next.name}`, signOut, "Parents, if riding home with you"));
-  if (next?.volunteers) rows.push(formRow(`Volunteer at ${next.name}`, next.volunteers, "Parents, SignUpGenius"));
-  else if (next?.volunteers === "") rows.push(formRow(`Volunteer at ${next.name}`, null, "Parents, link coming soon"));
-  if (!rows.length) return null;
+  if (signOut) forms.push({ kind: "signOut", meet: next, href: signOut, title: "Sign-out", who: "Parents, if riding home with you" });
+  if (next?.volunteers !== undefined && next?.volunteers !== null) {
+    forms.push({ kind: "volunteers", meet: next, href: next.volunteers || null, title: "Volunteer", who: next.volunteers ? "Parents, SignUpGenius" : "Parents, link coming soon" });
+  }
+  return forms;
+}
+
+// A meet's label: "Meet #1" over "Fri, Dec 4".
+function meetLabel(meet) {
+  const label = make("div", "md:w-40 md:shrink-0");
+  label.append(make("p", "text-[12px] font-semibold md:text-[13px]", meet.name), make("p", "type-small text-fg-subtle", meet.day));
+  return label;
+}
+
+// A row with a label on the left (above, on phones) and form boxes beside it.
+function labeledRow(label, boxes) {
+  const row = make("div", "flex flex-col gap-2 px-4 py-3 md:flex-row md:items-center md:gap-4 md:px-5");
+  const grid = make("div", "grid flex-1 gap-2 sm:grid-cols-3");
+  grid.append(...boxes);
+  row.append(label, grid);
+  return row;
+}
+
+// A row per meet: the meet on the left (above, on phones), its open forms beside it.
+function formsByMeet(forms) {
+  const wrap = make("div", "divide-y divide-line");
+  const byMeet = new Map();
+  for (const form of forms) {
+    if (!byMeet.has(form.meet.date)) byMeet.set(form.meet.date, []);
+    byMeet.get(form.meet.date).push(form);
+  }
+  // Soonest meet first (on Dec 3 that's Meet #1's sign-out, then Meet #2's availability).
+  const groups = [...byMeet.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, group]) => group);
+  for (const group of groups) {
+    wrap.append(labeledRow(meetLabel(group[0].meet), group.map((f) => formRow(f.title, f.href, f.who))));
+  }
+  return wrap;
+}
+
+// The card, or null when no form is open (the page then shows just the schedule).
+function meetFormsCard(meets, today) {
+  const forms = openFormsList(meets, today);
+  if (!forms.length) return null;
 
   const card = make("section", "overflow-hidden rounded-2xl border border-line bg-surface shadow-sm");
   card.setAttribute("aria-labelledby", "forms-heading");
@@ -87,8 +126,6 @@ function meetFormsCard(meets, today) {
   text.append(heading, make("p", "type-small text-fg-muted", "Swimmers: tell Coach if you can swim and which events you'd like. Parents: sign out your swimmer if they're riding home with you."));
   header.append(bar, text);
 
-  const list = make("div", "grid gap-2 p-4 sm:grid-flow-col sm:auto-cols-fr md:p-5");
-  list.append(...rows);
-  card.append(header, list);
+  card.append(header, formsByMeet(forms));
   return card;
 }
