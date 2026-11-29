@@ -31,7 +31,7 @@ function el(tag, className, text) {
 }
 
 async function fetchJson(path) {
-  const response = await fetch(path);
+  const response = await fetch(path, { cache: "no-cache" }); // "no-cache": ask the server if the file changed before using a saved copy, so an update shows right away
   if (!response.ok) throw new Error(`HTTP ${response.status} for ${path}`);
   return response.json();
 }

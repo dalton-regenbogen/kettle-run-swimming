@@ -22,7 +22,7 @@ let meetForms = {};
 // Reads forms.json once. If it can't be read, the page simply shows no form links.
 async function loadMeetForms() {
   try {
-    const response = await fetch("./assets/data/forms.json");
+    const response = await fetch("./assets/data/forms.json", { cache: "no-cache" }); // "no-cache": ask the server if the file changed before using a saved copy, so an update shows right away
     if (response.ok) meetForms = await response.json();
   } catch (error) {
     console.error("Could not load forms.json:", error);

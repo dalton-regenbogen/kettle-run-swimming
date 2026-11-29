@@ -119,7 +119,7 @@ async function loadRecords() {
   const girls = document.getElementById("girls-records");
 
   try {
-    const response = await fetch("./assets/data/records.json");
+    const response = await fetch("./assets/data/records.json", { cache: "no-cache" }); // "no-cache": ask the server if the file changed before using a saved copy, so an update shows right away
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const records = await response.json();
 
@@ -136,7 +136,7 @@ async function loadRecords() {
 async function loadUpdatedDate() {
   const target = document.getElementById("records-updated");
   try {
-    const response = await fetch("./assets/data/records-meta.json");
+    const response = await fetch("./assets/data/records-meta.json", { cache: "no-cache" }); // "no-cache": ask the server if the file changed before using a saved copy, so an update shows right away
     if (!response.ok) return;
     const meta = await response.json();
     if (meta.lastUpdated) target.textContent = `Last updated ${formatDate(parseMetaDate(meta.lastUpdated))}`;

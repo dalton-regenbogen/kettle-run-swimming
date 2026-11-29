@@ -178,7 +178,7 @@ function showWeeks(weeks) {
 async function loadPractices() {
   const body = document.getElementById("weeks-body");
   try {
-    const response = await fetch("./assets/data/practice-schedule.json");
+    const response = await fetch("./assets/data/practice-schedule.json", { cache: "no-cache" }); // "no-cache": ask the server if the file changed before using a saved copy, so an update shows right away
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
     const weeks = data.weeks ?? [];
