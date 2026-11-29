@@ -6,6 +6,7 @@
 //                                                and expanded first — see scripts/data.mjs)
 //   src/css/input.css    → dist/css/output.css  (compiled by Tailwind)
 //   CNAME                → dist/CNAME           (keeps the custom domain working)
+//   last: every page's links to ./js and ./css files get ?v=<fingerprint> (step 6, cache-busting)
 //
 // Usage:
 //   node scripts/build.mjs            build once
@@ -13,6 +14,7 @@
 
 import fs from "node:fs";
 import { execSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { Problems, readJson, expandMeets, expandPractices, checkImportantDates, checkForms } from "./data.mjs";
 
 const SRC = "src";
@@ -100,3 +102,26 @@ execSync(
   `npx tailwindcss -i ${SRC}/css/input.css -o ${OUT}/css/output.css${minify ? " --minify" : ""}`,
   { stdio: "inherit" }, // show Tailwind's output in this terminal
 );
+
+// 6. Cache-busting. Browsers keep the site's scripts and CSS for 10 minutes (GitHub Pages' setting).
+//    Right after a publish, a browser could pair a new page with its saved copy of an old script,
+//    and the page breaks until the copy expires. So every link to our own JS and CSS gets a short
+//    fingerprint of the file's contents: ./js/home.js → ./js/home.js?v=3f9a1c2b. When a file
+//    changes, its fingerprint (and so its link) changes, and browsers fetch the new one; files
+//    that didn't change keep the same link and stay cached. The src/ pages never show this; only
+//    the built pages in dist/ do.
+const fingerprints = new Map(); // "js/home.js" → "3f9a1c2b"
+const fingerprint = (path) => {
+  if (!fingerprints.has(path)) {
+    const file = `${OUT}/${path}`;
+    fingerprints.set(path, fs.existsSync(file) ? createHash("sha256").update(fs.readFileSync(file)).digest("hex").slice(0, 8) : null);
+  }
+  return fingerprints.get(path);
+};
+for (const file of pages) {
+  const html = fs.readFileSync(`${OUT}/${file}`, "utf8").replace(
+    /(src|href)="\.\/((?:js|css)\/[^"?#]+\.(?:js|css))"/g,
+    (match, attribute, path) => (fingerprint(path) ? `${attribute}="./${path}?v=${fingerprint(path)}"` : match),
+  );
+  fs.writeFileSync(`${OUT}/${file}`, html);
+}
