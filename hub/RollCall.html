@@ -1,0 +1,603 @@
+<!doctype html>
+<!--
+  KR Swim Hub: Roll call (the bus check-off for meets away from the WARF). Made for a phone.
+  The server side is RollCall.gs. Open it from the hub's "Roll call" link, or
+  kettlerunswim.org/roll-call (the hub's address with ?page=roll on the end).
+
+  How it behaves:
+    - Lists the swimmers marked Going = Yes on the meet's tab, by last name.
+    - Bus there / Bus home switch at the top (it starts on Bus home once the meet has started).
+    - Every tap is saved to the meet tab (columns AB and AC). With no signal, taps wait on the
+      phone (even if you close the page) and save as soon as there's signal again, with the
+      time they were really made.
+    - Every 30 seconds it reads the tab again, so new sign-outs and a second coach's taps show up.
+
+  Like Index.html, you can open this file straight from your computer to try it: it runs in
+  "demo mode" with made-up swimmers and saves nothing.
+-->
+<html lang="en">
+  <head>
+    <base target="_top" />
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Roll call</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&family=Inter+Tight:wght@500..700&display=swap" />
+    <style>
+      /* The same colors and type as Index.html (the website's design system). */
+      :root {
+        --page: #f4f4f5;
+        --surface: #ffffff;
+        --line: #e4e4e7;
+        --fg: #111111;
+        --fg-muted: #52525b;
+        --fg-subtle: #71717a;
+        --accent: #005130;
+        --on-accent: #ffffff;
+        --brand: #005130;
+        --highlight: #f37322;
+        --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+        --font-body: "Inter", ui-sans-serif, system-ui, sans-serif;
+        --font-display: "Inter Tight", "Inter", ui-sans-serif, system-ui, sans-serif;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --page: #000000;
+          --surface: #1c1c1e;
+          --line: #2c2c2e;
+          --fg: #f5f5f7;
+          --fg-muted: #c7c7cc;
+          --fg-subtle: #a1a1a6;
+          --accent: #34c77b;
+          --on-accent: #000000;
+        }
+      }
+      :root { --fg-5: color-mix(in srgb, var(--fg) 5%, transparent); --fg-4: color-mix(in srgb, var(--fg) 4%, transparent); }
+
+      * { box-sizing: border-box; }
+      body {
+        margin: 0; background: var(--page); color: var(--fg);
+        font-family: var(--font-body); font-size: 14px; line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+      }
+      button, select { font: inherit; color: inherit; }
+      p { margin: 0; }
+      [hidden] { display: none !important; }
+      :focus-visible { outline: 2px solid var(--highlight); outline-offset: 2px; }
+
+      /* Top bar, like the email editor's */
+      .bar {
+        position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px;
+        padding: 10px 16px; background: #000; color: #fff; border-bottom: 1px solid rgb(255 255 255 / 0.12);
+      }
+      .brand { display: flex; align-items: center; gap: 10px; }
+      .brand img { height: 20px; width: auto; display: block; }
+      .brand h1 { margin: 0; font-size: 10px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; }
+      .nav { display: flex; gap: 4px; }
+      .nav a { padding: 4px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; color: rgb(255 255 255 / 0.7); text-decoration: none; }
+      .nav a[aria-current="page"] { background: rgb(255 255 255 / 0.2); color: #fff; }
+      .status { margin-left: auto; font-size: 11px; color: rgb(255 255 255 / 0.6); text-align: right; }
+      .status.warn { color: var(--highlight); }
+      @media (max-width: 420px) { .brand h1 { display: none; } }
+
+      .wrap { display: grid; gap: 12px; max-width: 640px; margin: 0 auto; padding: 12px 16px 40px; }
+      .wrap > *, .lists > * { min-width: 0; }
+      .lists { display: grid; gap: 12px; }
+
+      .card { overflow: hidden; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--shadow-sm); }
+      .card-head { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-bottom: 1px solid var(--line); }
+      .card-head .bar-accent { width: 6px; height: 36px; border-radius: 999px; background: var(--accent); flex: none; }
+      .card-head h2 { margin: 0; font-family: var(--font-display); font-size: 18px; font-weight: 600; line-height: 1.2; letter-spacing: -0.015em; }
+      .card-head p { font-size: 12px; line-height: 1.45; color: var(--fg-muted); }
+      .card-body { padding: 14px 16px; }
+      .small { font-size: 12px; line-height: 1.45; color: var(--fg-muted); }
+
+      select { width: 100%; margin-top: 10px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); font-size: 13px; font-weight: 500; }
+
+      .segmented { display: flex; gap: 4px; padding: 4px; border-radius: 10px; background: var(--fg-5); }
+      .segmented button {
+        flex: 1; border: 0; border-radius: 7px; padding: 8px 10px; background: transparent; white-space: nowrap;
+        font-size: 14px; font-weight: 600; color: var(--fg-muted); cursor: pointer;
+      }
+      .segmented button[aria-pressed="true"] { background: var(--surface); color: var(--fg); box-shadow: var(--shadow-sm); }
+      .segmented.small-seg button { padding: 4px 10px; font-size: 12px; }
+
+      .count { margin: 14px 0 12px; }
+      .count-num { font-family: var(--font-display); font-size: 26px; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; }
+      .count-num.all-in { color: var(--accent); }
+      .tools { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+      .tools .segmented { flex: none; }
+
+      .btn {
+        display: inline-block; border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px;
+        background: var(--surface); font-size: 13px; font-weight: 600; color: var(--fg);
+        text-decoration: none; cursor: pointer; white-space: nowrap;
+      }
+      .btn-primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+      .tools .push { margin-left: auto; }
+
+      .section-title { padding: 10px 16px; border-bottom: 1px solid var(--line); font-size: 10px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); }
+      .empty { padding: 14px 16px; }
+
+      /* One swimmer: the big tap area (circle + name), then small buttons. */
+      .person { border-bottom: 1px solid var(--line); }
+      .person:last-child { border-bottom: 0; }
+      .person-row { display: flex; align-items: center; gap: 6px; padding: 0 10px 0 4px; }
+      .tick {
+        flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 56px;
+        padding: 8px 6px 8px 10px; border: 0; background: transparent; text-align: left; cursor: pointer;
+        -webkit-tap-highlight-color: transparent;
+      }
+      .dot {
+        flex: none; display: flex; align-items: center; justify-content: center; width: 28px; height: 28px;
+        border: 2px solid var(--line); border-radius: 999px; font-size: 15px; font-weight: 700; color: transparent;
+      }
+      .person.done .dot { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+      .person.own .dot { border-style: dashed; border-color: var(--fg-subtle); background: transparent; }
+      .who { min-width: 0; }
+      .name { display: block; font-size: 15px; font-weight: 600; line-height: 1.3; }
+      .person.done .name, .person.own .name { color: var(--fg-muted); }
+      .sub { display: block; font-size: 12px; line-height: 1.4; color: var(--fg-subtle); }
+      .sub strong { font-weight: 600; color: var(--fg); }
+      .mini {
+        flex: none; border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px;
+        background: var(--surface); font-size: 12px; font-weight: 600; color: var(--fg-muted); cursor: pointer;
+      }
+      .mini[aria-pressed="true"] { background: var(--fg-5); color: var(--fg); border-color: var(--fg-subtle); }
+      .calls { display: grid; gap: 6px; padding: 0 16px 12px 54px; }
+      .calls a { font-size: 13px; font-weight: 600; color: var(--accent); text-decoration: none; }
+
+      details.card summary { padding: 12px 16px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--fg-muted); }
+      details.card[open] summary { border-bottom: 1px solid var(--line); }
+
+      .note { padding: 10px 12px; border-radius: 8px; background: var(--fg-4); font-size: 12px; color: var(--fg-muted); }
+      .note strong { display: block; color: var(--fg); font-weight: 600; }
+    </style>
+  </head>
+  <body>
+    <header class="bar">
+      <div class="brand"><img id="bar-logo" alt="" /><h1>KR Swim Hub</h1></div>
+      <nav class="nav" aria-label="Hub pages">
+        <a id="nav-email" href="Index.html">Email</a>
+        <a aria-current="page">Roll call</a>
+      </nav>
+      <span class="status" id="status">Loading…</span>
+    </header>
+
+    <main class="wrap">
+      <section class="card">
+        <div class="card-head">
+          <div class="bar-accent" aria-hidden="true"></div>
+          <div><h2 id="title">Roll call</h2><p id="meet-line"></p></div>
+        </div>
+        <div class="card-body">
+          <div class="segmented" id="mode" role="group" aria-label="Which bus">
+            <button type="button" data-mode="there" aria-pressed="true">Bus there</button>
+            <button type="button" data-mode="home" aria-pressed="false">Bus home</button>
+          </div>
+          <div class="count" aria-live="polite">
+            <p class="count-num" id="count"></p>
+            <p class="small" id="count-sub"></p>
+          </div>
+          <div class="tools">
+            <div class="segmented small-seg" id="filter" role="group" aria-label="Show">
+              <button type="button" data-filter="all" aria-pressed="true">All</button>
+              <button type="button" data-filter="missing" aria-pressed="false">Not checked</button>
+            </div>
+            <a class="btn push" id="signout-link" target="_blank" rel="noopener" hidden>Sign-out form</a>
+            <button type="button" class="btn" id="refresh">Refresh</button>
+          </div>
+          <select id="meet-pick" aria-label="Meet" hidden></select>
+        </div>
+      </section>
+      <div id="lists" class="lists"></div>
+    </main>
+
+    <script>
+      /* ---------- Talking to RollCall.gs ---------- */
+
+      const LIVE = typeof google !== 'undefined' && google.script && google.script.run;
+
+      function callGoogle(fn, args) {
+        if (!LIVE) return DEMO[fn](...args);
+        return new Promise((resolve, reject) => {
+          google.script.run.withSuccessHandler(resolve).withFailureHandler(reject)[fn](...args);
+        });
+      }
+
+      // Reading is retried a few times (Google sometimes answers with a passing "internal error").
+      async function read(fn, ...args) {
+        const waits = [400, 1200];
+        for (let attempt = 0; ; attempt++) {
+          try { return await callGoogle(fn, args); } catch (e) {
+            if (attempt >= waits.length) throw e;
+            await new Promise((r) => setTimeout(r, waits[attempt]));
+          }
+        }
+      }
+
+      /* ---------- Demo mode: made-up swimmers, nothing saved ---------- */
+      const DEMO_PEOPLE = [
+        ['Allen, Mckenzie', 'Girls', true], ['Brooks, Owen', 'Boys', true], ['Carter, Ava', 'Girls', true],
+        ['Diaz, Leo', 'Boys', true], ['Ege, Jon', 'Boys', true], ['Ford, Lily', 'Girls', true],
+        ['Gray, Sam', 'Boys', false], ['Hayes, Nora', 'Girls', true], ['Irwin, Max', 'Boys', true], ['Jones, Ella', 'Girls', false]
+      ];
+      const demoState = {};
+      const DEMO = {
+        getHubUrl: async () => 'Index.html',
+        getRollCall: async () => ({
+          meet: { date: '2026-12-04', name: 'Meet #1', line: 'Fri, Dec 4, Triple Dual at Prince William Aquatic Center' },
+          meets: [{ date: '2026-12-04', label: 'Meet #1, Fri, Dec 4' }, { date: '2026-12-08', label: 'Meet #2, Tue, Dec 8' }],
+          signOutUrl: 'https://forms.gle/demo',
+          mode: 'there',
+          noTab: false,
+          swimmers: DEMO_PEOPLE.map(([name, team, going]) => {
+            const s = demoState[name] || {};
+            return {
+              name, team, going,
+              there: s.there || '', thereText: s.thereText || '', home: s.home || '', homeText: s.homeText || '',
+              signOut: name === 'Carter, Ava' ? { releasedTo: 'Dana Carter', by: 'Dana Carter', at: 'Thu 7:42 PM' }
+                : name === 'Ege, Jon' ? { releasedTo: 'Pat Ege', by: 'Chris Ege', at: 'Fri 3:10 PM' } : null,
+              phones: [{ who: 'Parent of ' + name.split(', ')[1], phone: '703-555-0100' }]
+            };
+          })
+        }),
+        setRollCall: async (date, name, which, value, at) => {
+          await new Promise((r) => setTimeout(r, 300));
+          const time = new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+          const text = { on: 'On bus ' + time, own: 'Own ride', released: 'Released ' + time, '': '' }[value];
+          demoState[name] = { ...demoState[name], [which]: value, [which + 'Text']: text };
+          return text;
+        },
+        makeRollCallTab: async () => DEMO.getRollCall()
+      };
+
+      /* ---------- State ---------- */
+
+      let data = null;          // what getRollCall sent: { meet, meets, signOutUrl, mode, noTab, swimmers }
+      let mode = 'there';       // 'there' or 'home'
+      let modeChosen = false;   // once you pick a bus, refreshing doesn't switch it on you
+      let filter = 'all';       // 'all' or 'missing'
+      let lastLoaded = null;
+      const showPhones = new Set(); // swimmers whose Call list is open
+      let othersOpen = false;       // the folded "Not marked going" list, kept open across refreshes
+
+      // Taps waiting to be saved: "date|name|which" → { date, name, which, value, at }.
+      // Kept on the phone (localStorage), so closing the page with no signal loses nothing.
+      const QUEUE_KEY = 'kr-roll-call-queue';
+      const pending = new Map();
+      // Taps just saved, kept for a minute so a refresh that started before the save doesn't
+      // flash the old answer.
+      const recent = new Map();
+
+      try { JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]').forEach((w) => pending.set(keyOf(w), w)); } catch (e) {}
+      function saveQueue() {
+        try { localStorage.setItem(QUEUE_KEY, JSON.stringify([...pending.values()])); } catch (e) {}
+      }
+      function keyOf(w) { return w.date + '|' + w.name + '|' + w.which; }
+
+      // A swimmer's current answer for one bus, counting taps not saved yet.
+      function val(s, which) {
+        const k = keyOf({ date: data.meet.date, name: s.name, which });
+        if (pending.has(k)) return pending.get(k).value;
+        if (recent.has(k)) return recent.get(k).value;
+        return s[which];
+      }
+      function timeOf(s, which) {
+        const k = keyOf({ date: data.meet.date, name: s.name, which });
+        const w = pending.get(k) || recent.get(k);
+        if (w) return new Date(w.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        const m = String(s[which + 'Text'] || '').match(/\d{1,2}:\d\d\s?[AP]M/i);
+        return m ? m[0] : '';
+      }
+
+      /* ---------- Saving taps ---------- */
+
+      function tap(s, which, value) {
+        const w = { date: data.meet.date, name: s.name, which, value, at: Date.now() };
+        pending.set(keyOf(w), w);
+        saveQueue();
+        render();
+        flush();
+      }
+
+      // Mistakes that trying again won't fix (the swimmer was removed from the tab, and so on).
+      const PERMANENT = /isn't on the|no longer on the schedule|Unknown roll call|There's no/;
+      let flushing = false;
+      let retryTimer = null;
+      let saveProblem = '';
+
+      async function flush() {
+        if (flushing) return;
+        flushing = true;
+        clearTimeout(retryTimer);
+        while (pending.size) {
+          const [k, w] = pending.entries().next().value;
+          try {
+            await callGoogle('setRollCall', [w.date, w.name, w.which, w.value, w.at]);
+            if (pending.get(k) === w) {
+              pending.delete(k);
+              recent.set(k, { ...w, until: Date.now() + 60000 });
+            }
+            saveProblem = '';
+          } catch (e) {
+            const message = String((e && e.message) || e);
+            if (PERMANENT.test(message)) {
+              pending.delete(k);
+              saveProblem = message;
+            } else {
+              saveProblem = '';
+              retryTimer = setTimeout(flush, 5000); // no signal: try again in 5 seconds
+              break;
+            }
+          }
+          saveQueue();
+          showStatus();
+        }
+        flushing = false;
+        showStatus();
+        render();
+      }
+
+      function showStatus() {
+        const el = document.getElementById('status');
+        const n = pending.size;
+        el.classList.toggle('warn', !!(n && retryTimer) || !!saveProblem);
+        if (saveProblem) el.textContent = saveProblem;
+        else if (n && retryTimer) el.textContent = n + (n === 1 ? ' tap' : ' taps') + ' waiting for signal';
+        else if (n) el.textContent = 'Saving…';
+        else el.textContent = (LIVE ? '' : 'Demo: ') + (lastLoaded ? 'Updated ' + lastLoaded.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '');
+      }
+
+      /* ---------- Loading ---------- */
+
+      let loading = false;
+      async function load(date) {
+        if (loading) return;
+        loading = true;
+        try {
+          const d = await read('getRollCall', date || (data && data.meet.date) || '');
+          if (data && d.meet.date !== data.meet.date) modeChosen = false;
+          data = d;
+          if (!modeChosen && d.mode) mode = d.mode;
+          lastLoaded = new Date();
+          // Forget "just saved" taps once the tab shows them (or after a minute).
+          recent.forEach((w, k) => {
+            const s = data.swimmers.find((x) => x.name === w.name);
+            if (Date.now() > w.until || (s && s[w.which] === w.value)) recent.delete(k);
+          });
+          render();
+        } catch (e) {
+          if (!data) document.getElementById('lists').innerHTML = '';
+          if (!data) document.getElementById('lists').append(noteCard('Couldn’t load roll call', String((e && e.message) || e)));
+        }
+        loading = false;
+        showStatus();
+      }
+
+      /* ---------- Drawing ---------- */
+
+      function make(tag, className, text) {
+        const el = document.createElement(tag);
+        if (className) el.className = className;
+        if (text) el.textContent = text;
+        return el;
+      }
+
+      function noteCard(title, text) {
+        const card = make('section', 'card');
+        const body = make('div', 'card-body');
+        const note = make('div', 'note');
+        note.append(make('strong', '', title), make('span', '', text));
+        body.append(note);
+        card.append(body);
+        return card;
+      }
+
+      // One swimmer. kind: 'there' (bus there), 'ride' (bus home, riding), 'signed' (signed out).
+      function personEl(s, kind) {
+        const which = kind === 'there' ? 'there' : 'home';
+        const v = val(s, which);
+        const goal = kind === 'signed' ? 'released' : 'on';
+        const own = kind === 'there' && v === 'own';
+        const el = make('div', 'person' + (v === goal ? ' done' : '') + (own ? ' own' : ''));
+        const row = make('div', 'person-row');
+
+        const tick = make('button', 'tick');
+        tick.type = 'button';
+        tick.setAttribute('aria-pressed', String(v === goal));
+        const dot = make('span', 'dot', v === goal ? '✓' : '');
+        dot.setAttribute('aria-hidden', 'true');
+        const who = make('span', 'who');
+        who.append(make('span', 'name', s.name));
+        const sub = make('span', 'sub');
+        const time = timeOf(s, which);
+        if (kind === 'signed') {
+          const to = s.signOut.releasedTo || 'the adult named';
+          if (v === 'released') sub.textContent = 'Left with ' + to + (time ? ', ' + time : '');
+          else {
+            sub.append('Released to ', make('strong', '', to));
+            sub.append(make('br'), 'Signed out by ' + (s.signOut.by || 'a parent') + ', ' + s.signOut.at);
+          }
+        } else if (v === 'on') {
+          sub.textContent = 'On the bus' + (time ? ', ' + time : '');
+        } else if (own) {
+          sub.textContent = 'Own ride';
+        } else {
+          sub.textContent = s.team || '';
+        }
+        if (kind === 'ride' && s.signOut) sub.append(make('br'), 'Signed out to ' + (s.signOut.releasedTo || 'an adult') + ', but riding the bus');
+        if (!s.going) sub.append(sub.textContent ? ', ' : '', 'not marked going');
+        who.append(sub);
+        tick.append(dot, who);
+        tick.addEventListener('click', () => tap(s, which, v === goal ? '' : goal));
+        row.append(tick);
+
+        // Small buttons on the right.
+        if (kind === 'there') {
+          const ownBtn = make('button', 'mini', 'Own ride');
+          ownBtn.type = 'button';
+          ownBtn.setAttribute('aria-pressed', String(own));
+          ownBtn.addEventListener('click', () => tap(s, 'there', own ? '' : 'own'));
+          row.append(ownBtn);
+        }
+        if (kind === 'signed') {
+          const busBtn = make('button', 'mini', 'Riding bus');
+          busBtn.type = 'button';
+          busBtn.title = 'Their adult didn’t come: they ride the bus home after all';
+          busBtn.addEventListener('click', () => tap(s, 'home', 'on'));
+          row.append(busBtn);
+        }
+        if (s.phones && s.phones.length) {
+          const callBtn = make('button', 'mini', 'Call');
+          callBtn.type = 'button';
+          callBtn.setAttribute('aria-pressed', String(showPhones.has(s.name)));
+          callBtn.addEventListener('click', () => {
+            if (showPhones.has(s.name)) showPhones.delete(s.name); else showPhones.add(s.name);
+            render();
+          });
+          row.append(callBtn);
+        }
+        el.append(row);
+
+        if (showPhones.has(s.name)) {
+          const calls = make('div', 'calls');
+          s.phones.forEach((p) => {
+            const a = make('a', '', p.who + ': ' + p.phone);
+            a.href = 'tel:' + p.phone.replace(/[^\d+]/g, '');
+            calls.append(a);
+          });
+          el.append(calls);
+        }
+        return el;
+      }
+
+      // A card of swimmers with a small heading. done(s) = already checked (hidden by "Not checked").
+      function listCard(title, people, kind, done, emptyText) {
+        const card = make('section', 'card');
+        card.append(make('div', 'section-title', title + ' (' + people.length + ')'));
+        const shown = filter === 'missing' ? people.filter((s) => !done(s)) : people;
+        if (!shown.length) card.append(make('p', 'small empty', people.length ? 'Everyone here is checked.' : emptyText));
+        shown.forEach((s) => card.append(personEl(s, kind)));
+        return card;
+      }
+
+      function render() {
+        if (!data) return;
+        const lists = document.getElementById('lists');
+        lists.innerHTML = '';
+        document.getElementById('title').textContent = data.meet.name + ' roll call';
+        document.getElementById('meet-line').textContent = data.meet.line;
+        document.querySelectorAll('[data-mode]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === mode)));
+        document.querySelectorAll('[data-filter]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.filter === filter)));
+
+        const link = document.getElementById('signout-link');
+        link.hidden = !data.signOutUrl;
+        if (data.signOutUrl) link.href = data.signOutUrl;
+
+        const pick = document.getElementById('meet-pick');
+        pick.hidden = data.meets.length < 2;
+        pick.innerHTML = '';
+        data.meets.forEach((m) => {
+          const o = make('option', '', m.label);
+          o.value = m.date;
+          o.selected = m.date === data.meet.date;
+          pick.append(o);
+        });
+
+        const count = document.getElementById('count');
+        const countSub = document.getElementById('count-sub');
+        if (data.noTab) {
+          count.textContent = '';
+          countSub.textContent = '';
+          const card = noteCard('No ' + data.meet.name + ' tab yet',
+            'Roll call reads who’s going from the meet’s tab. It’s made the night availability closes, or you can make it now.');
+          const btn = make('button', 'btn btn-primary', 'Make the ' + data.meet.name + ' tab now');
+          btn.type = 'button';
+          btn.style.marginTop = '10px';
+          btn.addEventListener('click', async () => {
+            btn.disabled = true;
+            btn.textContent = 'Making it… (about 20 seconds)';
+            try { data = await read('makeRollCallTab', data.meet.date); render(); } catch (e) { btn.textContent = String(e.message || e); }
+          });
+          card.querySelector('.note').append(make('br'), btn);
+          lists.append(card);
+          return;
+        }
+
+        // On the list: marked Going = Yes, or already checked on a bus.
+        const main = data.swimmers.filter((s) => s.going || val(s, 'there') || val(s, 'home'));
+        const others = data.swimmers.filter((s) => !main.includes(s));
+        const none = 'Nobody is marked Going = Yes on the ' + data.meet.name + ' tab yet.';
+
+        if (mode === 'there') {
+          const on = main.filter((s) => val(s, 'there') === 'on').length;
+          const own = main.filter((s) => val(s, 'there') === 'own').length;
+          const expected = main.length - own;
+          count.textContent = on + ' of ' + expected + ' on the bus';
+          count.classList.toggle('all-in', expected > 0 && on === expected);
+          countSub.textContent = (expected - on) + ' not checked yet' + (own ? ', ' + own + ' on their own ride' : '') + '.';
+          lists.append(listCard('Going', main, 'there', (s) => !!val(s, 'there'), none));
+        } else {
+          const signed = main.filter((s) => s.signOut && val(s, 'home') !== 'on');
+          const riders = main.filter((s) => !signed.includes(s));
+          const on = riders.filter((s) => val(s, 'home') === 'on').length;
+          const left = signed.filter((s) => val(s, 'home') === 'released').length;
+          count.textContent = on + ' of ' + riders.length + ' on the bus';
+          count.classList.toggle('all-in', riders.length > 0 && on === riders.length);
+          countSub.textContent = (riders.length - on) + ' not checked yet. ' +
+            (signed.length ? signed.length + ' signed out, ' + left + ' left with their adult.' : 'Nobody signed out.');
+          lists.append(listCard('Riding the bus home', riders, 'ride', (s) => val(s, 'home') === 'on', none));
+          if (signed.length) lists.append(listCard('Signed out', signed, 'signed', (s) => val(s, 'home') === 'released', ''));
+        }
+
+        if (others.length) {
+          const more = make('details', 'card');
+          more.open = othersOpen;
+          more.addEventListener('toggle', () => { othersOpen = more.open; });
+          more.append(make('summary', '', 'Not marked going (' + others.length + ')'));
+          more.append(make('p', 'small empty', 'Tap someone who shows up anyway: they join the list above.'));
+          others.forEach((s) => more.append(personEl(s, mode === 'there' ? 'there' : 'ride')));
+          lists.append(more);
+        }
+      }
+
+      /* ---------- Start ---------- */
+
+      async function start() {
+        document.getElementById('bar-logo').src = LIVE
+          ? 'https://kettlerunswim.org/assets/kr-logo-tight.svg'
+          : '../src/assets/kr-logo-tight.svg';
+        try { filter = localStorage.getItem('kr-roll-call-filter') || 'all'; } catch (e) {}
+
+        document.querySelectorAll('[data-mode]').forEach((b) => b.addEventListener('click', () => {
+          mode = b.dataset.mode;
+          modeChosen = true;
+          render();
+        }));
+        document.querySelectorAll('[data-filter]').forEach((b) => b.addEventListener('click', () => {
+          filter = b.dataset.filter;
+          try { localStorage.setItem('kr-roll-call-filter', filter); } catch (e) {}
+          render();
+        }));
+        document.getElementById('refresh').addEventListener('click', () => { load(); flush(); });
+        document.getElementById('meet-pick').addEventListener('change', (e) => { modeChosen = false; load(e.target.value); });
+
+        // The Email link goes to the hub's own address (without ?page=roll).
+        read('getHubUrl').then((url) => { if (url) document.getElementById('nav-email').href = url; }).catch(() => {});
+
+        await load();
+        flush(); // anything left from last time with no signal
+
+        // Every 30 seconds while the page is on screen; right away when you come back to it.
+        setInterval(() => { if (document.visibilityState === 'visible') load(); }, 30000);
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') { load(); flush(); }
+        });
+      }
+
+      start();
+    </script>
+  </body>
+</html>

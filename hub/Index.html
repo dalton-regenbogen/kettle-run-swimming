@@ -1,6 +1,7 @@
 <!doctype html>
 <!--
-  KR Swim Hub — the web page (runs in your browser). Right now it's the team email editor.
+  KR Swim Hub — the web page (runs in your browser): the team email editor.
+  (Roll call, for the bus at away meets, is its own page: RollCall.html.)
 
   Sections below, in order:
     1. Styles for the editor page itself
@@ -102,6 +103,11 @@
       .brand img { height: 20px; width: auto; display: block; }
       .brand h1 { margin: 0; font-size: 10px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; }
       .status { margin-left: auto; font-size: 11px; color: rgb(255 255 255 / 0.6); }
+      /* Email | Roll call links (the same as on RollCall.html) */
+      .nav { display: flex; gap: 4px; }
+      .nav a { padding: 4px 8px; border-radius: 6px; font-size: 12px; font-weight: 600; color: rgb(255 255 255 / 0.7); text-decoration: none; }
+      .nav a[aria-current="page"] { background: rgb(255 255 255 / 0.2); color: #fff; }
+      @media (max-width: 420px) { .brand h1 { display: none; } }
 
       .layout {
         display: grid; grid-template-columns: minmax(0, 1fr) 640px; gap: 16px;
@@ -288,6 +294,10 @@
         <img id="bar-logo" alt="" />
         <h1>KR Swim Hub</h1>
       </div>
+      <nav class="nav" aria-label="Hub pages">
+        <a aria-current="page">Email</a>
+        <a id="nav-roll" href="RollCall.html">Roll call</a>
+      </nav>
       <div class="segmented tabs" role="group" aria-label="View">
         <button type="button" data-tab="edit" aria-pressed="true">Edit</button>
         <button type="button" data-tab="preview" aria-pressed="false">Preview</button>
@@ -876,9 +886,9 @@
 <div style="display:none;max-height:0;overflow:hidden;opacity:0;color:transparent;">${esc(d.preheader)}${inboxFiller}</div>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${C.page};">
   <tr><td class="outer" align="center" style="padding:24px 12px;">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#ffffff;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#ffffff;table-layout:fixed;">
       ${header(d)}
-      <tr><td class="body" style="padding:24px 16px;">${title}${body}${body ? spacer(GAP.group) : ''}${signOff(d)}</td></tr>
+      <tr><td class="body" style="padding:24px 16px;overflow-wrap:anywhere;word-break:break-word;">${title}${body}${body ? spacer(GAP.group) : ''}${signOff(d)}</td></tr>
       ${footer()}
     </table>
   </td></tr>
@@ -1619,6 +1629,8 @@
 
       async function start() {
         $('#bar-logo').src = LIVE ? `${SITE_URL}/assets/kr-logo-tight.svg` : '../src/assets/kr-logo-tight.svg';
+        // Roll call is the same web address with ?page=roll on the end (see doGet in Hub.gs).
+        if (LIVE) api('getHubUrl').then((url) => { if (url) $('#nav-roll').href = url + '?page=roll'; }).catch(() => {});
         // Fill the template picker and the "add block" buttons.
         drawTemplatePicker();
         $('#add').innerHTML = addButtons();

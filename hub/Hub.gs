@@ -7,7 +7,8 @@
     Roster.gs  the Roster tab: one row per swimmer (contact form, required forms, fees, gear…)
     Mail.gs    team emails: who gets them, sending, the Log, Sent emails and Draft tabs
     Meets.gs   the season's availability and sign-out forms (updated every night) and a tab per meet
-    Index.html the web page you open (right now the email editor)
+    RollCall.gs  the bus roll call for away meets (its page is RollCall.html)
+    Index.html the web page you open: the email editor
 
   How the files fit together: Apps Script treats every .gs file in the project as one big
   file. A function written in Roster.gs can be used in Mail.gs with no import. The split is
@@ -22,10 +23,13 @@
 
 /***** OPENING THE HUB *****/
 
-// Runs when someone opens the hub's web address. Sends back the page.
-function doGet() {
-  return HtmlService.createHtmlOutputFromFile('Index')
-    .setTitle('KR Swim Hub')
+// Runs when someone opens the hub's web address. Sends back the page: the email editor
+// (Index.html), or roll call (RollCall.html) when the address ends in ?page=roll.
+// (e.parameter holds whatever comes after the "?" in the address.)
+function doGet(e) {
+  const roll = e && e.parameter && e.parameter.page === 'roll';
+  return HtmlService.createHtmlOutputFromFile(roll ? 'RollCall' : 'Index')
+    .setTitle(roll ? 'Roll call' : 'KR Swim Hub')
     .addMetaTag('viewport', 'width=device-width, initial-scale=1');
 }
 

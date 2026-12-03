@@ -6,7 +6,8 @@ the **Roster** (one row per swimmer) and the parts that use it:
 - **Mail**: team emails written from blocks with a live preview, sent **one email per family**
   (swimmer + parents together) from headcoach@kettlerunswim.org.
 - **Meets**: a Google Form per meet (availability + event requests, and parent sign-outs for away
-  meets) that the hub makes and keeps up to date, and a tab per meet for entries. Coming next: bus roll call.
+  meets) that the hub makes and keeps up to date, and a tab per meet for entries.
+- **Roll call**: the bus check-off for away meets, on your phone, connected to the sign-outs.
 
 It lives in Google, not on the website. These files are the saved copy; the running copy is in
 the **KR Swim Hub** Sheet → Extensions → Apps Script. After changing a file here, paste it there.
@@ -17,13 +18,16 @@ the **KR Swim Hub** Sheet → Extensions → Apps Script. After changing a file 
 | `Roster.gs` | Lays out the Roster tab and reads swimmers from it (plus the automatic groups) | Google's computers |
 | `Mail.gs` | Works out families, sends through the Gmail API, writes the Log and Sent emails tabs | Google's computers |
 | `Meets.gs` | Each meet's availability and sign-out forms (kept up to date every night), a tab per meet, the "no answer" group | Google's computers |
-| `Index.html` | The web page (now the email editor) **and the email design** (`renderEmail`) | Your browser |
+| `RollCall.gs` | Roll call: reads who's going and who's signed out, saves each check-off to the meet tab | Google's computers |
+| `Index.html` | The email editor page **and the email design** (`renderEmail`) | Your browser |
+| `RollCall.html` | The roll call page (made for a phone) | Your browser |
 
 **How the `.gs` files fit together:** Apps Script treats every `.gs` file in a project as one big
 file, so a function in `Roster.gs` can be used from `Mail.gs` with nothing extra. The split is only
 so you can find things. The one rule: no two files may define the same name.
 
-Shortcuts: **kettlerunswim.org/hub** (and the older /mail) forward to the hub's Google address.
+Shortcuts: **kettlerunswim.org/hub** (and the older /mail) forward to the hub's Google address,
+and **kettlerunswim.org/roll-call** to roll call (the same address with `?page=roll` on the end).
 
 The email logo is `src/assets/email/kr-logo-email.png` on the website (email apps don't show SVG).
 
@@ -252,6 +256,38 @@ It follows the next meet automatically.
 
 If a nightly update ever fails (say the website was down), Google emails you the error and the
 forms keep last night's lists. **Meets → Update forms now** tries again.
+
+## Roll call (away meets)
+
+Open **kettlerunswim.org/roll-call** on your phone (or the **Roll call** link at the top of the
+email page) and add it to your home screen. It opens on the current away meet (any meet not at
+the WARF) and stays on it until 6 AM the next day, so a late bus home still finds it. The menu
+under the buttons picks another meet.
+
+- **Who's listed:** swimmers marked **Going = Yes** on the meet's tab, by last name. Anyone else is
+  in the folded **Not marked going** list at the bottom; tap one who shows up and they join the list.
+- **Bus there:** tap each swimmer as they get on. **Own ride** = got to the pool another way.
+  The count at the top ("17 of 20 on the bus") leaves out own rides.
+- **Bus home** (it switches to this once the meet has started): swimmers a parent signed out are
+  listed apart under **Signed out**, with who they're released to and who signed them out. Tap
+  one when you hand them off ("Left with Pat Ege, 9:35 PM"). If their adult doesn't come,
+  **Riding bus** moves them back onto the bus list. Everyone else should be on the bus.
+- **Not checked** hides everyone already checked, so you see only who's missing.
+- **Call** shows the parent phone numbers from the Roster; tap one to call.
+- **Sign-out form** opens the meet's form, so a parent at the pool can fill it in on your phone.
+  It shows up on the list within half a minute.
+
+**No signal on the bus?** Taps are kept on the phone (even if you close the page) and saved
+when there's signal again, with the time they were really made. The top right says how many
+are waiting.
+
+**Where it's saved:** two columns on the meet tab, **AB Bus there** and **AC Bus home** ("On bus
+5:02 PM", "Own ride", "Released 9:35 PM"), added the first time you open that meet's roll call.
+A second coach on their own phone sees the same list (refreshed every 30 seconds), and you keep a
+record. You can type or clear these cells in the Sheet too.
+
+If the meet has no tab yet, roll call offers a button to make it (the same as
+**Meets → Make or update next meet's tab**).
 
 ## Sharing contacts with team parents (the Directory)
 
