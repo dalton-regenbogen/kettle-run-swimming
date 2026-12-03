@@ -169,8 +169,10 @@ checks the dates line up. For 2026-27:
 - refreshes the swimmer list on every open form: **Active** Roster swimmers, as "Last, First".
   Rows tagged `staff` (you, coaches) are left out. New swimmer? Add them to the Roster; they're
   in the forms the next morning (or use **Meets → Update forms now**).
-- opens and closes forms on their dates, with a note saying why when closed (opens on…, deadline
-  passed, meet over, canceled).
+- opens and closes forms on their dates (a closed form shows Google's own "no longer accepting
+  responses" page; Google doesn't allow a custom note on these forms).
+- if a form can't be updated, keeps going with the rest, and lists the problem at the end (in
+  the Update forms now box, or in the failure email Google sends for the nightly and hourly runs).
 - makes forms for a meet that's new on the schedule, and **emails you** to update the website
   links (**Meets → Show website links**, then into `src/assets/data/forms.json`).
 - makes the meet's tab the night its availability closes (below).

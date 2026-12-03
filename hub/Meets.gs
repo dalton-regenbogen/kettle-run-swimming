@@ -16,7 +16,7 @@
     - opens and closes forms by date. Availability: one meet at a time, from the day after the
       previous meet's availability closed through two days before its own meet (or the meet's
       "availabilityCloses" in the meet file). Sign-out: until the end of meet day. Canceled
-      meets close at once. A closed form says why (opens on…, closed on…, meet over).
+      meets close at once.
     - makes the tab for any meet whose availability just closed, and updates the tabs of
       meets still to come with new answers
 
@@ -112,7 +112,7 @@ function setupSeason() {
       const answer = ui.alert(`Start the ${season} season?`,
         `This makes a new folder of forms for ${season}. Last season's forms are closed and kept.`, ui.ButtonSet.OK_CANCEL);
       if (answer !== ui.Button.OK) return;
-      closeAllForms_('This form is from last season. The current forms are on kettlerunswim.org\'s Meet Schedule.');
+      closeAllForms_();
       props.deleteProperty(FORMS_PROPERTY);
       props.deleteProperty(FOLDER_PROPERTY);
     }
@@ -140,8 +140,7 @@ function retireSeasonWideForms_() {
   const ss = SpreadsheetApp.getActive();
   Object.values(JSON.parse(old)).forEach(saved => {
     try {
-      FormApp.openById(saved.id).setAcceptingResponses(false)
-        .setCustomClosedFormMessage('This form was replaced by one form per meet. Use the links on kettlerunswim.org\'s Meet Schedule.');
+      FormApp.openById(saved.id).setAcceptingResponses(false);
       const tab = answersTabFor_(saved.id);
       if (tab) tab.setName(`${tab.getName()} (old)`);
     } catch (e) {} // already deleted: nothing to close
@@ -324,6 +323,7 @@ function installNightly_() {
 // Every hour: open and close forms by the meet file's dates (nothing else).
 function hourlyForms() {
   syncForms_();
+  failIfSyncProblems_();
 }
 
 function getMeetForms_() {
@@ -375,6 +375,7 @@ function nightlyMeets() {
   }
   syncForms_();
   updateMeetTabs_();
+  failIfSyncProblems_();
 }
 
 // Meets → Update forms now (after adding a swimmer, or changing a meet).
@@ -396,31 +397,39 @@ function syncForms_() {
   const byDate = new Map(meets.map(m => [m.date, m]));
   const swimmers = rosterNames_();
   const open = [];
+  const problems = []; // one form going wrong never stops the others; problems are reported at the end
 
   Object.entries(getMeetForms_()).forEach(([date, forms]) => {
     const meet = byDate.get(date); // undefined if the meet was taken off the schedule or moved
     Object.keys(KINDS).forEach(kind => {
       if (!forms[kind]) return;
-      const form = FormApp.openById(forms[kind].id);
-      const closesAfter = meet && (kind === 'availability' ? meet.availabilityCloses : meet.date);
-      const notOpenYet = meet && kind === 'availability' && meet.availabilityOpens && today < meet.availabilityOpens;
-      if (!meet || meet.status || today > closesAfter || notOpenYet) {
-        const message = closedMessage_(meet, kind, notOpenYet);
-        if (form.isAcceptingResponses()) form.setAcceptingResponses(false);
-        if (form.getCustomClosedFormMessage() !== message) form.setCustomClosedFormMessage(message);
-        return;
+      const label = meet ? formTitle_(meet, kind) : `${date} ${KINDS[kind].label}`;
+      try {
+        const form = FormApp.openById(forms[kind].id);
+        const closesAfter = meet && (kind === 'availability' ? meet.availabilityCloses : meet.date);
+        const notOpenYet = meet && kind === 'availability' && meet.availabilityOpens && today < meet.availabilityOpens;
+        // Closed: Google shows its own "no longer accepting responses" page. (A custom note can't
+        // be set on these forms: Google refuses it with "Invalid data updating form". The website
+        // only links open forms, so people rarely see a closed one anyway.)
+        if (!meet || meet.status || today > closesAfter || notOpenYet) {
+          if (form.isAcceptingResponses()) form.setAcceptingResponses(false);
+          return;
+        }
+        if (form.getTitle() !== formTitle_(meet, kind)) form.setTitle(formTitle_(meet, kind));
+        const tab = answersTabFor_(forms[kind].id);
+        if (tab && tab.getName() !== answersTabName_(meet, kind)) tab.setName(answersTabName_(meet, kind));
+        const description = kind === 'availability' ? availabilityDescription_(meet) : signOutDescription_(meet);
+        if (form.getDescription() !== description) form.setDescription(description);
+        if (kind === 'availability') updateEventQuestions_(form);
+        setChoices_(form.getItemById(forms[kind].swimmerItem), swimmers);
+        if (!form.isAcceptingResponses()) form.setAcceptingResponses(true);
+        open.push(formTitle_(meet, kind));
+      } catch (e) {
+        problems.push(`${label}: ${e.message}`);
       }
-      if (form.getTitle() !== formTitle_(meet, kind)) form.setTitle(formTitle_(meet, kind));
-      const tab = answersTabFor_(forms[kind].id);
-      if (tab && tab.getName() !== answersTabName_(meet, kind)) tab.setName(answersTabName_(meet, kind));
-      const description = kind === 'availability' ? availabilityDescription_(meet) : signOutDescription_(meet);
-      if (form.getDescription() !== description) form.setDescription(description);
-      if (kind === 'availability') updateEventQuestions_(form);
-      setChoices_(form.getItemById(forms[kind].swimmerItem), swimmers);
-      if (!form.isAcceptingResponses()) form.setAcceptingResponses(true);
-      open.push(formTitle_(meet, kind));
     });
   });
+  lastSyncProblems_ = problems;
 
   // Mail's "no answer: Meet #2" group follows the soonest meet still taking answers.
   const nextOpen = meets.find(m => !m.status && (!m.availabilityOpens || m.availabilityOpens <= today) &&
@@ -429,7 +438,15 @@ function syncForms_() {
   if (nextOpen) props.setProperty(NEXT_OPEN_PROPERTY, JSON.stringify({ date: nextOpen.date, name: nextOpen.name }));
   else props.deleteProperty(NEXT_OPEN_PROPERTY);
 
-  return `${swimmers.length} swimmers in the forms.\nOpen now:\n${open.join('\n') || '(none)'}`;
+  return `${swimmers.length} swimmers in the forms.\nOpen now:\n${open.join('\n') || '(none)'}` +
+    (problems.length ? `\n\nPROBLEMS (send these to Claude):\n${problems.join('\n')}` : '');
+}
+
+// The problems from the last syncForms_ run. The nightly and hourly runs fail at the very end if
+// there were any, AFTER every other form is done, so Google emails you the list.
+let lastSyncProblems_ = [];
+function failIfSyncProblems_() {
+  if (lastSyncProblems_.length) throw new Error(`Some forms couldn't be updated:\n${lastSyncProblems_.join('\n')}`);
 }
 
 /*
@@ -452,18 +469,9 @@ function updateEventQuestions_(form) {
   });
 }
 
-function closedMessage_(meet, kind, notOpenYet) {
-  if (!meet) return 'This meet is no longer on the schedule. See kettlerunswim.org\'s Meet Schedule.';
-  if (meet.status) return `${meet.name} was ${meet.status}. See kettlerunswim.org's Meet Schedule.`;
-  if (notOpenYet) return `Availability for ${meet.name} opens ${prettyDate_(meet.availabilityOpens)}, once the meet before it closes.`;
-  return kind === 'availability'
-    ? `Availability for ${meet.name} closed on ${prettyDate_(meet.availabilityCloses)}. Plans changed? Talk to Coach.`
-    : `${meet.name} is over.`;
-}
-
-function closeAllForms_(message) {
+function closeAllForms_() {
   Object.values(getMeetForms_()).forEach(forms => Object.values(forms).forEach(saved => {
-    try { FormApp.openById(saved.id).setAcceptingResponses(false).setCustomClosedFormMessage(message); } catch (e) {}
+    try { FormApp.openById(saved.id).setAcceptingResponses(false); } catch (e) {}
   }));
 }
 
