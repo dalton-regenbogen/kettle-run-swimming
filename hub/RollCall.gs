@@ -67,7 +67,6 @@ function getRollCall(date) {
   const list = sh.getRange(LIST_TOP, 11, n, 3).getValues();                    // K name, L team, M going
   const bus = sh.getRange(LIST_TOP, BUS_THERE_COLUMN, n, 2).getDisplayValues(); // AB, AC
   const signOuts = signOutsFor_(meet, list.map(r => String(r[0]).trim()).filter(Boolean));
-  const phones = rosterPhones_();
 
   list.forEach((r, i) => {
     const name = String(r[0]).trim();
@@ -80,8 +79,7 @@ function getRollCall(date) {
       thereText: bus[i][0],
       home: busState_(bus[i][1]),
       homeText: bus[i][1],
-      signOut: signOuts.get(name) || null,
-      phones: phones.get(name) || []
+      signOut: signOuts.get(name) || null
     });
   });
   result.swimmers.sort((a, b) => a.name.localeCompare(b.name));
@@ -166,31 +164,6 @@ function signOutsFor_(meet, names) {
       });
     });
   return found;
-}
-
-// Phone numbers to call about a swimmer: "Allen, Mckenzie" → [{ who: "Jane Allen", phone }].
-// (The page is private: only you and anyone you share the hub with can open it.)
-function rosterPhones_() {
-  const phones = new Map();
-  const sh = SpreadsheetApp.getActive().getSheetByName(ROSTER_SHEET);
-  if (!sh) return phones;
-  const data = sh.getDataRange().getValues();
-  const header = data.shift().map(h => String(h).trim());
-  const get = (r, h) => (header.includes(h) ? String(r[header.indexOf(h)]).trim() : '');
-  data.forEach(r => {
-    const first = get(r, 'Swimmer First'), last = get(r, 'Swimmer Last');
-    if (!first || !last) return;
-    const list = [];
-    const add = (who, phone) => {
-      const digits = phone.replace(/\D/g, '');
-      if (digits.length >= 7 && !list.some(p => p.phone.replace(/\D/g, '') === digits)) list.push({ who, phone });
-    };
-    add(get(r, 'Parent 1 Name') || 'Parent 1', get(r, 'Parent 1 Phone'));
-    add(get(r, 'Parent 2 Name') || 'Parent 2', get(r, 'Parent 2 Phone'));
-    add('Best phone', get(r, 'Best Phone'));
-    phones.set(`${last}, ${first}`, list);
-  });
-  return phones;
 }
 
 // The meet's Sign-out form link, so a parent at the pool can fill it in on your phone.

@@ -262,24 +262,25 @@ forms keep last night's lists. **Meets → Update forms now** tries again.
 Open **kettlerunswim.org/roll-call** on your phone (or the **Roll call** link at the top of the
 email page) and add it to your home screen. It opens on the current away meet (any meet not at
 the WARF) and stays on it until 6 AM the next day, so a late bus home still finds it. The menu
-under the buttons picks another meet.
+next to the buttons picks another meet.
 
 - **Who's listed:** swimmers marked **Going = Yes** on the meet's tab, by last name. Anyone else is
   in the folded **Not marked going** list at the bottom; tap one who shows up and they join the list.
-- **Bus there:** tap each swimmer as they get on. **Own ride** = got to the pool another way.
-  The count at the top ("17 of 20 on the bus") leaves out own rides.
+- **Bus there:** tap each swimmer's row as they get on (the circle fills green with a check and the
+  time shows). **Own ride** = got to the pool another way. The count ("Bus there 17 of 20")
+  leaves out own rides.
 - **Bus home** (it switches to this once the meet has started): swimmers a parent signed out are
   listed apart under **Signed out**, with who they're released to and who signed them out. Tap
   one when you hand them off ("Left with Pat Ege, 9:35 PM"). If their adult doesn't come,
   **Riding bus** moves them back onto the bus list. Everyone else should be on the bus.
 - **Not checked** hides everyone already checked, so you see only who's missing.
-- **Call** shows the parent phone numbers from the Roster; tap one to call.
-- **Sign-out form** opens the meet's form, so a parent at the pool can fill it in on your phone.
-  It shows up on the list within half a minute.
+- **Sign-out form** (on Bus home, next to the Signed out heading) opens the meet's form, so a parent
+  at the pool can fill it in on your phone. It shows up on the list within half a minute.
 
 **No signal on the bus?** Taps are kept on the phone (even if you close the page) and saved
-when there's signal again, with the time they were really made. The top right says how many
-are waiting.
+when there's signal again, with the time they were really made. The pill in the black band at
+the top says how many are waiting (it normally says when the list was last updated; tap it to
+refresh).
 
 **Where it's saved:** two columns on the meet tab, **AB Bus there** and **AC Bus home** ("On bus
 5:02 PM", "Own ride", "Released 9:35 PM"), added the first time you open that meet's roll call.
