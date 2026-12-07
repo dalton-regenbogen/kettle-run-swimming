@@ -14,16 +14,16 @@
         "pdf": "https://drive.google.com/file/d/1h1CMQSlcxJaqbKnQAymqVJGlOV0-7CKn/view?usp=share_link",
         "boys": {
           "scores": [
-            { "vs": "BDHS", "us": 127, "them": 95 },
+            { "vs": "BDHS", "us": 95, "them": 127 },
             { "vs": "LHS", "us": 120, "them": 116 },
             { "vs": "MHS", "us": 132, "them": 83 }
           ]
         },
         "girls": {
           "scores": [
-            { "vs": "BDHS", "us": 135, "them": 80 },
-            { "vs": "LHS", "us": 148, "them": 96 },
-            { "vs": "MHS", "us": 153, "them": 74 }
+            { "vs": "BDHS", "us": 80, "them": 135 },
+            { "vs": "LHS", "us": 96, "them": 148 },
+            { "vs": "MHS", "us": 74, "them": 153 }
           ]
         }
       }
