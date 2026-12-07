@@ -9,7 +9,24 @@
       "homeAway": "Away",
       "host": "Brentsville",
       "pool": "PWAC",
-      "volunteers": "https://www.signupgenius.com/go/10C0F4AA4AC22A7F9C25-67886042-202627"
+      "volunteers": "https://www.signupgenius.com/go/10C0F4AA4AC22A7F9C25-67886042-202627",
+      "results": {
+        "pdf": "https://drive.google.com/file/d/1h1CMQSlcxJaqbKnQAymqVJGlOV0-7CKn/view?usp=share_link",
+        "boys": {
+          "scores": [
+            { "vs": "BDHS", "us": 127, "them": 95 },
+            { "vs": "LHS", "us": 120, "them": 116 },
+            { "vs": "MHS", "us": 132, "them": 83 }
+          ]
+        },
+        "girls": {
+          "scores": [
+            { "vs": "BDHS", "us": 135, "them": 80 },
+            { "vs": "LHS", "us": 148, "them": 96 },
+            { "vs": "MHS", "us": 153, "them": 74 }
+          ]
+        }
+      }
     },
     {
       "date": "2026-12-08",
