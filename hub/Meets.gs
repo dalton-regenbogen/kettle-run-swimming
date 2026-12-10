@@ -572,12 +572,21 @@ function latestAnswers_(meet) {
 
     rows 1–3  the meet, how many are going (boys, girls), not going, no answer, and when the
               swimmer list last updated from the form
-    A–I       the entries grid (same layout as last season's entries sheets). The name dropdowns
-              list only swimmers marked Going = Yes: boys in boys' events, girls in girls' events.
-    K–W       one row per swimmer: Team, Going, their requests and notes, who they're signed out
+    A–M       the entries grid (same layout as last season's entries sheets):
+                F–I  Entry / Leg 1–4: who swims for points (a relay's four legs, in order)
+                J–M  Exhibition 1–4: extra swimmers who swim but don't score. Individual events
+                     only: on relay rows these cells are gray and won't take a name.
+              The name dropdowns list only swimmers marked Going = Yes: boys in boys' events,
+              girls in girls' events.
+    O–AA      one row per swimmer: Team, Going, their requests and notes, who they're signed out
               to (away meets, updates by itself), how many individual / total events you've
-              entered, and Race #1–4 filled in from the grid as you type, in event order.
-              Red = over 2 individual or 4 total events, or entered but not going.
+              entered (exhibition swims count), and Race #1–4 filled in from the grid as you
+              type, in event order ("100 Free (exhibition)").
+              Red = over 2 individual or 4 total events, entered but not going, or the same
+              swimmer twice in one event.
+    AC–AE     hidden working columns: when each row's answer came in, and the going lists the
+              dropdowns read
+    AF–AG     roll call's Bus there / Bus home (RollCall.gs), added the first time it's opened
 
   When it's made: the night the meet's availability closes, or earlier with Meets → Make or
   update next meet's tab.
@@ -585,30 +594,54 @@ function latestAnswers_(meet) {
   It keeps itself up to date until meet day: every night (and whenever you use that menu item)
   the swimmer list takes in new form answers. Your entries are never touched, and neither is
   anything you changed in the list, EXCEPT when that swimmer sends a newer answer: their row then
-  shows the new answer. (Column Y, hidden, remembers when each row's answer came in.) New swimmers
-  on the Roster are added at the bottom.
+  shows the new answer. New swimmers on the Roster are added at the bottom.
 
   To change the layout for every future meet: unhide "Meet template" (menu View → Hidden
   sheets → Meet template), edit the grid, then hide it again (right-click its tab → Hide sheet).
-  Add or remove event ROWS freely (up to row 100); don't add columns, because the swimmer list's
-  formulas count on the grid being A–I and the list starting at K.
+  Add or remove event ROWS freely (up to row 100); don't add or move columns, because the code
+  finds everything by the column numbers just below.
 */
 const MEET_TEMPLATE_SHEET = 'Meet template';
-const GRID_TOP = 6;      // first event row
+const GRID_TOP = 6;      // first event row (row 5 holds the headings)
 const GRID_BOTTOM = 100; // formulas look this far down, so the template can grow
 const LIST_TOP = 6;      // first swimmer row
 const LIST_BOTTOM = 200;
+
+// Where everything is, by column number (A = 1, Z = 26, AA = 27). The one place to change it.
+const ENTRY_COLUMN = 6;        // F–I  Entry / Leg 1–4
+const EXH_COLUMN = 10;         // J–M  Exhibition 1–4
+const GRID_WIDTH = 13;         // the grid is A–M (N is a narrow gap)
+const LIST_COLUMN = 15;        // O    the swimmer list starts here
 const LIST_HEADERS = ['Swimmer', 'Team', 'Going', '1st choice', '2nd choice', 'Notes', 'Signed out to',
-  'Ind', 'Total', 'Race #1', 'Race #2', 'Race #3', 'Race #4']; // K → W
-const ANSWERED_COLUMN = 25; // Y (hidden): when each row's form answer came in
+  'Ind', 'Total', 'Race #1', 'Race #2', 'Race #3', 'Race #4']; // O → AA (a 5th race spills into AB)
+const ANSWERED_COLUMN = 29;    // AC (hidden): when each row's form answer came in
+const GOING_LISTS_COLUMN = 30; // AD, AE (hidden): boys going, girls going, for the dropdowns
 const GREEN = '#00573f';
+const RED_FLAG = '#f4c7c3';
+
+// A list column's number from its heading: listColumn_('Going') is 17 (column Q).
+const listColumn_ = heading => LIST_COLUMN + LIST_HEADERS.indexOf(heading);
+// The same as letters, for formulas: listLetter_('Going') is "Q".
+const listLetter_ = heading => columnLetter_(listColumn_(heading));
+
+// Column number → letters: 1 → "A", 26 → "Z", 27 → "AA".
+function columnLetter_(n) {
+  let letters = '';
+  for (; n > 0; n = Math.floor((n - 1) / 26)) letters = String.fromCharCode(65 + (n - 1) % 26) + letters;
+  return letters;
+}
+
+// A whole-column range for formulas, from `top` down: ("F", "M", 6, 100) → "$F$6:$M$100".
+const absRange_ = (from, to, top, bottom) => `$${from}$${top}:$${to}$${bottom}`;
 
 // Every night: makes the tab for a meet whose availability just closed, and updates the
 // tabs of meets still to come.
 function updateMeetTabs_() {
   const ss = SpreadsheetApp.getActive();
   const today = todayISO_();
-  fetchSeason_().meets
+  const meets = fetchSeason_().meets;
+  upgradeMeetTabs_(meets);
+  meets
     .filter(m => !m.status && today <= m.date)
     .forEach(meet => {
       const tab = ss.getSheetByName(meet.name);
@@ -621,7 +654,9 @@ function updateMeetTabs_() {
 // the newest answers (keeping your entries and changes). Either way, opens the tab.
 function makeOrUpdateNextMeetTab() {
   const today = todayISO_();
-  const meet = fetchSeason_().meets.find(m => !m.status && today <= m.date);
+  const meets = fetchSeason_().meets;
+  upgradeMeetTabs_(meets);
+  const meet = meets.find(m => !m.status && today <= m.date);
   const ui = SpreadsheetApp.getUi();
   if (!meet) return ui.alert('No meets left this season.');
   const ss = SpreadsheetApp.getActive();
@@ -638,39 +673,19 @@ const meetSubtitle_ = meet => `${meet.day}, ${meet.type} at ${meet.locationFull}
 function makeMeetTab_(meet) {
   const ss = SpreadsheetApp.getActive();
   const template = ss.getSheetByName(MEET_TEMPLATE_SHEET) || makeMeetTemplate_();
+  ensureMeetLayout_(template);
   const sh = template.copyTo(ss).setName(meet.name);
   sh.showSheet();
 
   writeMeetHeader_(sh, meet);
 
   // Going: a Yes/No dropdown, with room to add a swimmer by hand at the bottom.
-  sh.getRange(LIST_TOP, 13, LIST_BOTTOM - LIST_TOP + 1, 1).setDataValidation(
+  sh.getRange(LIST_TOP, listColumn_('Going'), LIST_BOTTOM - LIST_TOP + 1, 1).setDataValidation(
     SpreadsheetApp.newDataValidation().requireValueInList(['Yes', 'No']).setAllowInvalid(false).build());
-
-  // The entry dropdowns read two hidden lists in Z and AA: going boys, going girls
-  // (a swimmer with no Team on the Roster is in both).
-  sh.getRange('Z5:AA5').setValues([['Boys going', 'Girls going']]);
-  sh.getRange('Z6').setFormula(`=IFERROR(FILTER($K$${LIST_TOP}:$K$${LIST_BOTTOM},$M$${LIST_TOP}:$M$${LIST_BOTTOM}="Yes",$L$${LIST_TOP}:$L$${LIST_BOTTOM}<>"Girls"),"")`);
-  sh.getRange('AA6').setFormula(`=IFERROR(FILTER($K$${LIST_TOP}:$K$${LIST_BOTTOM},$M$${LIST_TOP}:$M$${LIST_BOTTOM}="Yes",$L$${LIST_TOP}:$L$${LIST_BOTTOM}<>"Boys"),"")`);
-  sh.hideColumns(ANSWERED_COLUMN, 3); // Y, Z, AA
-  const listRule = col => SpreadsheetApp.newDataValidation()
-    .requireValueInRange(sh.getRange(`${col}6:${col}${LIST_BOTTOM}`), true).setAllowInvalid(false)
-    .setHelpText('Only swimmers marked Going = Yes. Change Going in column M to add someone.').build();
-  const genders = sh.getRange(GRID_TOP, 2, GRID_BOTTOM - GRID_TOP + 1, 1).getValues();
-  genders.forEach(([g], i) => {
-    if (g === 'Boys' || g === 'Girls') sh.getRange(GRID_TOP + i, 6, 1, 4).setDataValidation(listRule(g === 'Boys' ? 'Z' : 'AA'));
-  });
-  if (!meet.signOut) sh.getRange(LIST_TOP - 1, 17).setValue('Signed out to (home pool: none needed)');
-
-  // Red flags and Going colors.
-  const list = a1 => sh.getRange(a1);
-  const rule = () => SpreadsheetApp.newConditionalFormatRule();
-  sh.setConditionalFormatRules([
-    rule().whenFormulaSatisfied(`=OR($R${LIST_TOP}>2,$S${LIST_TOP}>4)`).setBackground('#f4c7c3').setRanges([list(`R${LIST_TOP}:S${LIST_BOTTOM}`)]).build(),
-    rule().whenFormulaSatisfied(`=AND($S${LIST_TOP}>0,$M${LIST_TOP}<>"Yes")`).setBackground('#f4c7c3').setRanges([list(`K${LIST_TOP}:K${LIST_BOTTOM}`)]).build(),
-    rule().whenTextEqualTo('Yes').setBackground('#d9ead3').setRanges([list(`M${LIST_TOP}:M${LIST_BOTTOM}`)]).build(),
-    rule().whenTextEqualTo('No').setFontColor('#999999').setRanges([list(`M${LIST_TOP}:M${LIST_BOTTOM}`)]).build()
-  ]);
+  writeGoingLists_(sh);
+  setGridDropdowns_(sh);
+  if (!meet.signOut) sh.getRange(LIST_TOP - 1, listColumn_('Signed out to')).setValue('Signed out to (home pool: none needed)');
+  setMeetColors_(sh);
 
   // The swimmers, the first time: going first, girls then boys, then by last name (the order
   // of Team Manager's entries report). After this, refreshMeetTab_ keeps the order you see.
@@ -685,6 +700,65 @@ function makeMeetTab_(meet) {
   return sh;
 }
 
+// The two hidden going lists the entry dropdowns read (AD boys, AE girls; a swimmer with no Team
+// on the Roster is in both), then hides the working columns AC–AE.
+function writeGoingLists_(sh) {
+  const name = absRange_(listLetter_('Swimmer'), listLetter_('Swimmer'), LIST_TOP, LIST_BOTTOM);
+  const team = absRange_(listLetter_('Team'), listLetter_('Team'), LIST_TOP, LIST_BOTTOM);
+  const going = absRange_(listLetter_('Going'), listLetter_('Going'), LIST_TOP, LIST_BOTTOM);
+  sh.getRange(LIST_TOP - 1, GOING_LISTS_COLUMN, 1, 2).setValues([['Boys going', 'Girls going']]);
+  sh.getRange(LIST_TOP, GOING_LISTS_COLUMN, 1, 2).setFormulas([[
+    `=IFERROR(FILTER(${name},${going}="Yes",${team}<>"Girls"),"")`,
+    `=IFERROR(FILTER(${name},${going}="Yes",${team}<>"Boys"),"")`
+  ]]);
+  sh.hideColumns(ANSWERED_COLUMN, 3);
+}
+
+/*
+  The entry dropdowns. On each event row, the names come from the going list for that row's
+  gender. Exhibition cells take a name on individual events (and diving) only: on relay rows they
+  refuse anything typed.
+  setDataValidations (with an s) sets the whole grid's rules in one go: one rule per cell, in
+  rows and columns like the cells themselves, null meaning "no rule".
+*/
+function setGridDropdowns_(sh) {
+  const n = GRID_BOTTOM - GRID_TOP + 1;
+  const goingRule = column => SpreadsheetApp.newDataValidation()
+    .requireValueInRange(sh.getRange(LIST_TOP, column, LIST_BOTTOM - LIST_TOP + 1, 1), true).setAllowInvalid(false)
+    .setHelpText(`Only swimmers marked Going = Yes. Change Going in column ${listLetter_('Going')} to add someone.`).build();
+  const byGender = { Boys: goingRule(GOING_LISTS_COLUMN), Girls: goingRule(GOING_LISTS_COLUMN + 1) };
+  const noExhibition = SpreadsheetApp.newDataValidation().requireFormulaSatisfied('=FALSE').setAllowInvalid(false)
+    .setHelpText('Exhibition swims are for individual events only.').build();
+
+  const rules = sh.getRange(GRID_TOP, 1, n, 2).getValues().map(([type, gender]) => {
+    const rule = byGender[gender] || null;
+    const exhibition = type === 'Relay' ? noExhibition : rule;
+    return [rule, rule, rule, rule, exhibition, exhibition, exhibition, exhibition];
+  });
+  sh.getRange(GRID_TOP, ENTRY_COLUMN, n, 8).setDataValidations(rules);
+}
+
+// Red flags and Going colors (conditional formatting: colors that follow the values).
+function setMeetColors_(sh) {
+  const range = a1 => sh.getRange(a1);
+  const rule = () => SpreadsheetApp.newConditionalFormatRule();
+  const name = listLetter_('Swimmer'), going = listLetter_('Going'), ind = listLetter_('Ind'), total = listLetter_('Total');
+  const first = columnLetter_(ENTRY_COLUMN), last = columnLetter_(GRID_WIDTH);
+  sh.setConditionalFormatRules([
+    // Over 2 individual or 4 total events
+    rule().whenFormulaSatisfied(`=OR($${ind}${LIST_TOP}>2,$${total}${LIST_TOP}>4)`).setBackground(RED_FLAG)
+      .setRanges([range(`${ind}${LIST_TOP}:${total}${LIST_BOTTOM}`)]).build(),
+    // Entered but not going
+    rule().whenFormulaSatisfied(`=AND($${total}${LIST_TOP}>0,$${going}${LIST_TOP}<>"Yes")`).setBackground(RED_FLAG)
+      .setRanges([range(`${name}${LIST_TOP}:${name}${LIST_BOTTOM}`)]).build(),
+    // The same swimmer twice in one event (two legs of a relay, or entered and exhibition)
+    rule().whenFormulaSatisfied(`=AND(${first}${GRID_TOP}<>"",COUNTIF($${first}${GRID_TOP}:$${last}${GRID_TOP},${first}${GRID_TOP})>1)`)
+      .setBackground(RED_FLAG).setRanges([range(`${first}${GRID_TOP}:${last}${GRID_BOTTOM}`)]).build(),
+    rule().whenTextEqualTo('Yes').setBackground('#d9ead3').setRanges([range(`${going}${LIST_TOP}:${going}${LIST_BOTTOM}`)]).build(),
+    rule().whenTextEqualTo('No').setFontColor('#999999').setRanges([range(`${going}${LIST_TOP}:${going}${LIST_BOTTOM}`)]).build()
+  ]);
+}
+
 /*
   Brings a meet tab's swimmer list up to date without touching your entries:
   - a swimmer whose newest form answer is newer than the one in their row gets the new answer
@@ -693,12 +767,13 @@ function makeMeetTab_(meet) {
   - swimmers new to the Roster are added at the bottom
 */
 function refreshMeetTab_(sh, meet) {
+  ensureMeetLayout_(sh, meet);
   writeMeetHeader_(sh, meet);
   if (!sh.isColumnHiddenByUser(ANSWERED_COLUMN)) sh.hideColumns(ANSWERED_COLUMN);
   const answers = latestAnswers_(meet);
   const n = LIST_BOTTOM - LIST_TOP + 1;
-  const list = sh.getRange(LIST_TOP, 11, n, 6).getValues();           // K–P
-  const answered = sh.getRange(LIST_TOP, ANSWERED_COLUMN, n, 1).getValues(); // Y
+  const list = sh.getRange(LIST_TOP, LIST_COLUMN, n, 6).getValues();         // Swimmer → Notes
+  const answered = sh.getRange(LIST_TOP, ANSWERED_COLUMN, n, 1).getValues(); // AC
   const rowOf = new Map(list.map((r, i) => [String(r[0]), i]).filter(([name]) => name));
   const teams = new Map(meetSwimmers_().map(c => [c.name, c.team]));
 
@@ -713,13 +788,13 @@ function refreshMeetTab_(sh, meet) {
       answered[i][0] = new Date(a.at);
     }
   });
-  sh.getRange(LIST_TOP, 11, n, 6).setValues(list);
+  sh.getRange(LIST_TOP, LIST_COLUMN, n, 6).setValues(list);
   sh.getRange(LIST_TOP, ANSWERED_COLUMN, n, 1).setValues(answered);
 
   // The "answered from someone else's email" notes, recomputed for every swimmer. A note you
   // added yourself on a name is left alone.
   const owners = emailOwners_();
-  const names = sh.getRange(LIST_TOP, 11, n, 1);
+  const names = sh.getRange(LIST_TOP, LIST_COLUMN, n, 1);
   const notes = names.getNotes().map((note, i) => {
     const name = String(list[i][0]);
     if (note[0] && !note[0].startsWith(ANSWER_NOTE_START)) return note;
@@ -737,7 +812,8 @@ function refreshMeetTab_(sh, meet) {
 // Also labels the hidden "Answered" column. Rewritten on every update, so a layout change here
 // reaches tabs made earlier.
 function writeMeetHeader_(sh, meet) {
-  const L = `$L$${LIST_TOP}:$L`, M = `$M$${LIST_TOP}:$M`, K = `$K$${LIST_TOP}:$K`;
+  const col = h => `$${listLetter_(h)}$${LIST_TOP}:$${listLetter_(h)}`;
+  const L = col('Team'), M = col('Going'), K = col('Swimmer');
   const going = `COUNTIF(${M},"Yes")`;
   const boys = `COUNTIFS(${M},"Yes",${L},"Boys")`;
   const girls = `COUNTIFS(${M},"Yes",${L},"Girls")`;
@@ -759,20 +835,29 @@ function meetSwimmers_() {
 // Writes swimmer rows starting at `top`: their answer (if any), the formulas, and when they answered.
 function writeSwimmerRows_(sh, meet, top, rows) {
   if (!rows.length) return;
-  sh.getRange(top, 11, rows.length, 6).setValues(rows.map(({ c, a }) =>
+  sh.getRange(top, LIST_COLUMN, rows.length, 6).setValues(rows.map(({ c, a }) =>
     [c.name, c.team, a ? a.canSwim : '', a ? a.first : '', a ? a.second : '', a ? a.notes : '']));
-  sh.getRange(top, 17, rows.length, 4).setFormulas(rows.map((_, i) => {
-    const r = top + i;
-    return [
-      meet.signOut ? signedOutFormula_(r, meet) : '',
-      `=IF($K${r}="","",SUMPRODUCT(($F$${GRID_TOP}:$I$${GRID_BOTTOM}=$K${r})*($A$${GRID_TOP}:$A$${GRID_BOTTOM}="Individual")))`,
-      `=IF($K${r}="","",COUNTIF($F$${GRID_TOP}:$I$${GRID_BOTTOM},$K${r}))`,
-      racesFormula_(r)
-    ];
-  })); // Q, R, S, T (T spills into U–W)
+  sh.getRange(top, listColumn_('Signed out to'), rows.length, 1).setFormulas(rows.map((_, i) =>
+    [meet.signOut ? signedOutFormula_(top + i, meet) : '']));
+  writeCountFormulas_(sh, top, rows.length);
   sh.getRange(top, ANSWERED_COLUMN, rows.length, 1).setValues(rows.map(({ a }) => [a ? new Date(a.at) : '']));
   const owners = emailOwners_();
-  sh.getRange(top, 11, rows.length, 1).setNotes(rows.map(({ c, a }) => [answerNote_(c.name, a, owners)]));
+  sh.getRange(top, LIST_COLUMN, rows.length, 1).setNotes(rows.map(({ c, a }) => [answerNote_(c.name, a, owners)]));
+}
+
+// Ind, Total and Race #1 (which spills into Race #2–4) for `count` swimmer rows from `top`.
+// Entries and exhibition swims both count.
+function writeCountFormulas_(sh, top, count) {
+  const grid = absRange_(columnLetter_(ENTRY_COLUMN), columnLetter_(GRID_WIDTH), GRID_TOP, GRID_BOTTOM);
+  const types = absRange_('A', 'A', GRID_TOP, GRID_BOTTOM);
+  sh.getRange(top, listColumn_('Ind'), count, 3).setFormulas(Array.from({ length: count }, (_, i) => {
+    const name = `$${listLetter_('Swimmer')}${top + i}`;
+    return [
+      `=IF(${name}="","",SUMPRODUCT((${grid}=${name})*(${types}="Individual")))`,
+      `=IF(${name}="","",COUNTIF(${grid},${name}))`,
+      racesFormula_(top + i)
+    ];
+  }));
 }
 
 /*
@@ -811,21 +896,27 @@ function stampUpdated_(sh, meet) {
   sh.getRange('A3').setValue(
     `Swimmer list updated from the form ${now}. It updates every night until meet day (or Meets → Make or update next meet's tab). ` +
     'Your entries and changes stay; a newer form answer from a swimmer updates their row. ' +
-    'Red: over 2 individual or 4 total events, or entered but not going.');
+    'Red: over 2 individual or 4 total events (exhibition swims count), entered but not going, or the same swimmer twice in one event.');
 }
 
 /*
   Race #1–4 for the swimmer in row r, in event order, like last season's Athlete Summary:
-  "200 Medley Relay (A-1)", "200 IM", "100 Free", "400 Free Relay (A-4)".
-  How it works: for each grid row, MMULT turns "which of F–I has this name" into the column
-  number (1–4, or 0 if not there). Rows with a number become the event's name (plus relay
-  letter and leg for relays), FILTER drops the empty ones, and TRANSPOSE lays them out sideways.
-  A fifth race spills into column X, which is your cue that someone has too many.
+  "200 Medley Relay (A-1)", "200 IM", "100 Free (exhibition)", "400 Free Relay (A-4)".
+  How it works: for each grid row, MMULT turns "which of F–I has this name" into the leg number
+  (1–4, or 0 if not there), and counts the name in J–M (exhibition). Rows with either become the
+  event's name (plus relay letter and leg, or "exhibition"), FILTER drops the empty ones, and
+  TRANSPOSE lays them out sideways. A fifth race spills into column AB, which is your cue that
+  someone has too many.
 */
 function racesFormula_(r) {
-  const F = `$F$${GRID_TOP}:$I$${GRID_BOTTOM}`, D = `$D$${GRID_TOP}:$D$${GRID_BOTTOM}`, E = `$E$${GRID_TOP}:$E$${GRID_BOTTOM}`;
-  return `=IF($K${r}="","",ARRAYFORMULA(LET(leg,MMULT(--(${F}=$K${r}),SEQUENCE(4)),` +
-    `race,IF(leg>0,${D}&IF(${E}<>""," ("&${E}&"-"&leg&")",""),""),` +
+  const col = c => columnLetter_(c);
+  const entries = absRange_(col(ENTRY_COLUMN), col(ENTRY_COLUMN + 3), GRID_TOP, GRID_BOTTOM);
+  const exhibition = absRange_(col(EXH_COLUMN), col(EXH_COLUMN + 3), GRID_TOP, GRID_BOTTOM);
+  const D = absRange_('D', 'D', GRID_TOP, GRID_BOTTOM), E = absRange_('E', 'E', GRID_TOP, GRID_BOTTOM);
+  const name = `$${listLetter_('Swimmer')}${r}`;
+  return `=IF(${name}="","",ARRAYFORMULA(LET(leg,MMULT(--(${entries}=${name}),SEQUENCE(4)),` +
+    `exh,MMULT(--(${exhibition}=${name}),SEQUENCE(4,1,1,0)),` +
+    `race,IF(leg>0,${D}&IF(${E}<>""," ("&${E}&"-"&leg&")",""),IF(exh>0,${D}&" (exhibition)","")),` +
     `IFERROR(TRANSPOSE(FILTER(race,race<>"")),""))))`;
 }
 
@@ -842,11 +933,12 @@ function signedOutFormula_(r, meet) {
   const letter = h => {
     const i = header.indexOf(h);
     if (i < 0) throw new Error(`The "${sh.getName()}" tab is missing the "${h}" column.`);
-    return String.fromCharCode(65 + i); // A, B, C… (the tab has fewer than 26 columns)
+    return columnLetter_(i + 1);
   };
   const col = h => `'${sh.getName()}'!$${letter(h)}$2:$${letter(h)}`;
-  return `=IF($K${r}="","",IFERROR(INDEX(SORT(FILTER({${col('Timestamp')},${col(Q.releasedTo)}},` +
-    `REGEXMATCH(${col(Q.swimmers)},"(^|, )"&$K${r}&"(,|$)")),1,FALSE),1,2),""))`;
+  const name = `$${listLetter_('Swimmer')}${r}`;
+  return `=IF(${name}="","",IFERROR(INDEX(SORT(FILTER({${col('Timestamp')},${col(Q.releasedTo)}},` +
+    `REGEXMATCH(${col(Q.swimmers)},"(^|, )"&${name}&"(,|$)")),1,FALSE),1,2),""))`;
 }
 
 // The first time: builds the hidden "Meet template" tab with last season's entries grid.
@@ -874,22 +966,84 @@ function makeMeetTemplate_() {
   add('Individual', '100 Breast');
   add('Relay', '400 Free Relay', ['A', 'B']);
 
-  ensureSize_(sh, LIST_BOTTOM, 27);
+  ensureSize_(sh, LIST_BOTTOM, GOING_LISTS_COLUMN + 1);
   sh.getRange('A1').setValue('(meet name)').setFontSize(14).setFontWeight('bold');
   sh.getRange('A2:A3').setFontColor('#555555');
   const gridHeaders = ['Event Type', 'Gender', 'Event #', 'Event', 'Relay', 'Entry / Leg 1', 'Entry / Leg 2', 'Entry / Leg 3', 'Entry / Leg 4'];
-  sh.getRange(5, 1, 1, 9).setValues([gridHeaders]);
-  sh.getRange(5, 11, 1, LIST_HEADERS.length).setValues([LIST_HEADERS]);
-  [sh.getRange(5, 1, 1, 9), sh.getRange(5, 11, 1, LIST_HEADERS.length)].forEach(r =>
+  sh.getRange(GRID_TOP - 1, 1, 1, 9).setValues([gridHeaders]);
+  sh.getRange(LIST_TOP - 1, LIST_COLUMN, 1, LIST_HEADERS.length).setValues([LIST_HEADERS]);
+  [sh.getRange(GRID_TOP - 1, 1, 1, 9), sh.getRange(LIST_TOP - 1, LIST_COLUMN, 1, LIST_HEADERS.length)].forEach(r =>
     r.setBackground(GREEN).setFontColor('#ffffff').setFontWeight('bold'));
   sh.getRange(GRID_TOP, 1, rows.length, 5).setValues(rows).setFontColor('#555555');
   sh.getRange(GRID_TOP, 1, rows.length, 9).setBorder(true, true, true, true, true, true, '#dddddd', SpreadsheetApp.BorderStyle.SOLID);
   rows.forEach((row, i) => { if (row[0] === 'Relay') sh.getRange(GRID_TOP + i, 1, 1, 9).setBackground('#f3f6f4'); });
+  formatExhibitionColumns_(sh);
 
-  const widths = { 1: 80, 2: 55, 3: 70, 4: 125, 5: 45, 6: 135, 7: 135, 8: 135, 9: 135, 10: 20,
-    11: 135, 12: 50, 13: 50, 14: 80, 15: 80, 16: 180, 17: 150, 18: 35, 19: 40, 20: 150, 21: 150, 22: 150, 23: 150 };
-  Object.entries(widths).forEach(([c, w]) => sh.setColumnWidth(Number(c), w));
+  [80, 55, 70, 125, 45, 135, 135, 135, 135].forEach((w, i) => sh.setColumnWidth(i + 1, w));
+  sh.setColumnWidth(GRID_WIDTH + 1, 20); // the gap
+  [135, 50, 50, 80, 80, 180, 150, 35, 40, 150, 150, 150, 150].forEach((w, i) => sh.setColumnWidth(LIST_COLUMN + i, w));
   sh.setFrozenRows(5);
   sh.hideSheet();
   return sh;
+}
+
+// Exhibition 1–4 (J–M): headings, widths and lines, and gray on relay rows.
+function formatExhibitionColumns_(sh) {
+  sh.getRange(GRID_TOP - 1, EXH_COLUMN, 1, 4).setValues([['Exhibition 1', 'Exhibition 2', 'Exhibition 3', 'Exhibition 4']])
+    .setBackground(GREEN).setFontColor('#ffffff').setFontWeight('bold');
+  const types = sh.getRange(GRID_TOP, 1, GRID_BOTTOM - GRID_TOP + 1, 1).getValues().map(r => String(r[0]).trim());
+  const rows = types.reduce((last, t, i) => (t ? i + 1 : last), 0); // down to the last event
+  if (rows) {
+    const cells = sh.getRange(GRID_TOP, EXH_COLUMN, rows, 4);
+    cells.setBorder(true, true, true, true, true, true, '#dddddd', SpreadsheetApp.BorderStyle.SOLID);
+    cells.setBackgrounds(types.slice(0, rows).map(t => Array(4).fill(t === 'Relay' ? '#e3e3e3' : null)));
+  }
+  for (let c = EXH_COLUMN; c < EXH_COLUMN + 4; c++) sh.setColumnWidth(c, 125);
+}
+
+/*
+  December 2026: the grid got Exhibition 1–4 in J–M, so everything from the old column K onward
+  moved 4 columns right. A tab made before that is moved the first time the hub touches it.
+  Sheets' own "insert 4 columns after I" does the moving: your entries, the swimmer list and its
+  formulas, the hidden columns and roll call's columns all shift together, and every formula
+  that pointed at them follows. Then this adds the new columns' headings, dropdowns and colors,
+  and rewrites Ind / Total / Race #1–4 so they count exhibition swims too.
+
+  LockService makes sure only one run does this: if the nightly update and roll call both open
+  an old tab at the same moment, the second waits, then sees it's already done.
+  meet: the tab's meet (leave it out for the template).
+*/
+function ensureMeetLayout_(sh, meet) {
+  const isOld = () => String(sh.getRange(GRID_TOP - 1, 11).getValue()).trim() === 'Swimmer'; // list still at K
+  if (!isOld()) return;
+  const lock = LockService.getScriptLock();
+  lock.waitLock(30000);
+  try {
+    if (!isOld()) return;
+    sh.insertColumnsAfter(ENTRY_COLUMN + 3, 4);
+    sh.getRange(1, EXH_COLUMN, sh.getMaxRows(), 4).clearFormat().clearDataValidations(); // new columns copy column I's look: start clean
+    formatExhibitionColumns_(sh);
+    if (!meet) return; // the template: no swimmers or dropdowns
+    writeGoingLists_(sh);
+    setGridDropdowns_(sh);
+    setMeetColors_(sh);
+    writeMeetHeader_(sh, meet);
+    const names = sh.getRange(LIST_TOP, LIST_COLUMN, LIST_BOTTOM - LIST_TOP + 1, 1).getValues();
+    const rows = names.reduce((last, r, i) => (String(r[0]).trim() ? i + 1 : last), 0);
+    if (rows) writeCountFormulas_(sh, LIST_TOP, rows);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Moves every meet tab (and the template) to the current layout. Runs with the nightly update
+// and Meets → Make or update next meet's tab; each tab already moved costs one quick check.
+function upgradeMeetTabs_(meets) {
+  const ss = SpreadsheetApp.getActive();
+  const template = ss.getSheetByName(MEET_TEMPLATE_SHEET);
+  if (template) ensureMeetLayout_(template);
+  meets.forEach(meet => {
+    const sh = ss.getSheetByName(meet.name);
+    if (sh) ensureMeetLayout_(sh, meet);
+  });
 }

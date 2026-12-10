@@ -10,7 +10,7 @@
                 who they're released to; tap "Left with them" when you hand them off. Everyone
                 else should be on the bus. New sign-outs show up within half a minute.
 
-  Where the check-offs are saved: two columns on the meet's tab, AB "Bus there" and AC "Bus home"
+  Where the check-offs are saved: two columns on the meet's tab, AF "Bus there" and AG "Bus home"
   (added the first time you open that meet's roll call), e.g. "On bus 5:02 PM", "Own ride",
   "Released 9:35 PM". So a second coach's phone sees the same list, and you keep a record.
   You can also type or clear them in the Sheet by hand; the page reads them back.
@@ -20,8 +20,8 @@
     CacheService  remembers the website's meet file for 10 minutes (the page asks every 30 seconds)
 */
 
-const BUS_THERE_COLUMN = 28; // AB
-const BUS_HOME_COLUMN = 29;  // AC
+const BUS_THERE_COLUMN = 32; // AF (after the meet tab's hidden columns AC–AE)
+const BUS_HOME_COLUMN = 33;  // AG
 const BUS_HEADERS = ['Bus there', 'Bus home'];
 
 // The page asks for this to link between the email editor and roll call.
@@ -57,6 +57,7 @@ function getRollCall(date) {
     result.noTab = true;
     return result;
   }
+  ensureMeetLayout_(sh, meet); // Meets.gs: moves a tab made before the exhibition columns
   ensureRollCallColumns_(sh);
 
   // Bus home starts showing once the meet has started.
@@ -64,8 +65,8 @@ function getRollCall(date) {
   result.mode = now >= `${meet.date}T${meet.startTime}` ? 'home' : 'there';
 
   const n = LIST_BOTTOM - LIST_TOP + 1;
-  const list = sh.getRange(LIST_TOP, 11, n, 3).getValues();                    // K name, L team, M going
-  const bus = sh.getRange(LIST_TOP, BUS_THERE_COLUMN, n, 2).getDisplayValues(); // AB, AC
+  const list = sh.getRange(LIST_TOP, LIST_COLUMN, n, 3).getValues();           // Swimmer, Team, Going
+  const bus = sh.getRange(LIST_TOP, BUS_THERE_COLUMN, n, 2).getDisplayValues(); // Bus there, Bus home
   const signOuts = signOutsFor_(meet, list.map(r => String(r[0]).trim()).filter(Boolean));
 
   list.forEach((r, i) => {
@@ -95,13 +96,15 @@ function setRollCall(date, name, which, value, at) {
   const meet = cachedSeason_().meets.find(m => m.date === date);
   if (!meet) throw new Error('That meet is no longer on the schedule.');
 
+  const sh = SpreadsheetApp.getActive().getSheetByName(meet.name);
+  if (!sh) throw new Error(`There's no ${meet.name} tab.`);
+  ensureMeetLayout_(sh, meet); // before taking the lock: it takes the same lock itself
+
   const lock = LockService.getScriptLock();
   lock.waitLock(15000);
   try {
-    const sh = SpreadsheetApp.getActive().getSheetByName(meet.name);
-    if (!sh) throw new Error(`There's no ${meet.name} tab.`);
     ensureRollCallColumns_(sh);
-    const names = sh.getRange(LIST_TOP, 11, LIST_BOTTOM - LIST_TOP + 1, 1).getValues().map(r => String(r[0]).trim());
+    const names = sh.getRange(LIST_TOP, LIST_COLUMN, LIST_BOTTOM - LIST_TOP + 1, 1).getValues().map(r => String(r[0]).trim());
     const i = names.indexOf(name);
     if (i < 0) throw new Error(`${name} isn't on the ${meet.name} tab.`);
     const time = Utilities.formatDate(at ? new Date(at) : new Date(), TIME_ZONE, 'h:mm a');
@@ -132,7 +135,7 @@ function busState_(text) {
 
 // Adds the "Bus there" and "Bus home" headings to a meet tab (once).
 function ensureRollCallColumns_(sh) {
-  ensureSize_(sh, LIST_BOTTOM, BUS_HOME_COLUMN); // a meet tab starts with 27 columns (to AA)
+  ensureSize_(sh, LIST_BOTTOM, BUS_HOME_COLUMN); // a meet tab starts with 31 columns (to AE)
   const head = sh.getRange(LIST_TOP - 1, BUS_THERE_COLUMN, 1, 2);
   if (head.getValues()[0].join('|') === BUS_HEADERS.join('|')) return;
   head.setValues([BUS_HEADERS]).setBackground(GREEN).setFontColor('#ffffff').setFontWeight('bold');

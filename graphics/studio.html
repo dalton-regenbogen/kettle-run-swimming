@@ -1,0 +1,683 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>KR Graphics Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Anton&family=Saira+Stencil+One&family=Barlow+Condensed:ital,wght@0,400;0,500;0,600;0,700;0,800;0,900;1,600;1,700;1,800;1,900&display=block" />
+<!--
+  KR Graphics Studio, round 2: sports-style Instagram graphics.
+
+  HOW IT WORKS
+  - Every graphic is drawn at real Instagram post size (1080 × 1350) as a "canvas" <div>.
+  - The studio view shows them all shrunk down (CSS `zoom`) so you can compare them.
+  - Settings live in the address bar (?mode=bg), so a reload keeps them.
+  - Export view (?export=results&look=stencil&mode=mock) shows ONE graphic at full size with nothing
+    else on the page; graphics/export.mjs opens those addresses in Chrome and saves screenshots.
+
+  TEXTURES (new idea: SVG filters)
+  The crumpled paper, paint stroke, and speckles aren't image files. They're SVG "filters" (the <svg> right
+  after <body>): feTurbulence makes random cloudy noise, and other steps turn that noise into a bumpy
+  lit surface (paper), rough edges (paint), or dots (speckle). Change `seed` for a different pattern.
+
+  WHAT TO EDIT
+  - Words and scores: the DATA object in the <script> at the bottom.
+  - Colors: the :root variables right below (the school green and orange from the website).
+-->
+<style>
+  :root {
+    --green: #005130;
+    --green-dark: #00301c;
+    --orange: #f37322;
+    --white: #ffffff;
+    --ink: #0d1a14;
+    --stencil: "Saira Stencil One", Impact, sans-serif;
+    --heavy: "Anton", Impact, sans-serif;
+    --cond: "Barlow Condensed", "Arial Narrow", sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: var(--cond); -webkit-font-smoothing: antialiased; background: #e4e4e7; color: var(--ink); }
+
+  /* ---------------- Studio page (the preview around the graphics) ---------------- */
+  .studio-bar { position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; padding: 12px 20px; background: #000; color: #fff; }
+  .studio-bar h1 { font: 700 18px var(--cond); letter-spacing: .04em; text-transform: uppercase; margin-right: auto; }
+  .studio-bar label { display: flex; align-items: center; gap: 8px; font: 600 12px var(--cond); letter-spacing: .08em; text-transform: uppercase; color: rgb(255 255 255 / .7); }
+  .seg { display: flex; gap: 2px; padding: 3px; border-radius: 8px; background: rgb(255 255 255 / .1); }
+  .seg button { font: 600 14px var(--cond); color: rgb(255 255 255 / .75); background: none; border: 0; border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+  .seg button[aria-pressed="true"] { background: #fff; color: #000; }
+  .studio-note { max-width: 80rem; margin: 14px auto 0; padding: 0 20px; font: 500 15px var(--cond); color: #3f3f46; }
+  .look-row { max-width: 80rem; margin: 0 auto; padding: 18px 20px 8px; }
+  .look-row h2 { font: 800 22px var(--cond); text-transform: uppercase; letter-spacing: .03em; }
+  .look-row p { font: 500 15px var(--cond); color: #52525b; margin-bottom: 10px; }
+  .look-grid { display: flex; flex-wrap: wrap; gap: 20px; }
+  .studio-card { display: flex; flex-direction: column; gap: 6px; }
+  .studio-card > header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; font: 700 15px var(--cond); text-transform: uppercase; }
+  .studio-card > header a { font-weight: 600; color: var(--green); text-decoration: none; }
+  .studio-card .frame { zoom: .34; box-shadow: 0 4px 40px rgb(0 0 0 / .3); }
+  body.export { background: none; }
+
+  /* ---------------- Shared canvas basics ---------------- */
+  .canvas { position: relative; width: 1080px; height: 1350px; overflow: hidden; color: var(--white); font-family: var(--cond); }
+  .layer { position: absolute; inset: 0; }
+  .content { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; }
+  .tex { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .logo-chip { display: grid; place-items: center; background: #000; border-radius: 18px; }
+  .logo-chip img { display: block; }
+  .mode-bg .t { visibility: hidden; } /* background mode hides words/photos, keeps shapes */
+
+  /* =========================================================================
+     LOOK 1 — STENCIL  (crumpled green paper, stencil headline, arrow bars)
+     ========================================================================= */
+  .stencil .layer.base { background: radial-gradient(120% 90% at 50% 30%, #0a6a42 0%, var(--green) 45%, var(--green-dark) 100%); }
+  .stencil .paper { mix-blend-mode: multiply; opacity: .85; }
+  .stencil .speckle, .element .speckle, .overlay .speckle { opacity: .55; -webkit-mask-image: radial-gradient(circle at 0 0, #000, transparent 30%), radial-gradient(circle at 100% 100%, #000, transparent 30%); mask-image: radial-gradient(circle at 0 0, #000, transparent 30%), radial-gradient(circle at 100% 100%, #000, transparent 30%); }
+  .stencil .content { padding: 54px 90px 40px; }
+  .st-head { display: flex; align-items: center; gap: 20px; }
+  .st-head .logo-chip { width: 92px; height: 92px; }
+  .st-head .logo-chip img { width: 74px; }
+  .st-head span { font: 800 42px var(--cond); letter-spacing: .04em; text-transform: uppercase; }
+  .st-title { font: 400 146px/.95 var(--stencil); color: #eef2ef; letter-spacing: .01em; text-align: center; margin-top: 6px; }
+  .st-title.big { font-size: 236px; line-height: .9; }
+  .st-sub { font: 700 46px var(--cond); text-transform: uppercase; letter-spacing: .02em; }
+  .st-label { font: 800 34px var(--cond); text-transform: uppercase; letter-spacing: .06em; margin: 14px 0 8px; }
+  .st-rows { display: flex; flex-direction: column; gap: 11px; align-items: center; }
+  .bar { width: 880px; height: 62px; display: grid; grid-template-columns: 1fr 230px 1fr; align-items: center; background: #fff; color: var(--ink);
+    clip-path: polygon(30px 0, calc(100% - 30px) 0, 100% 50%, calc(100% - 30px) 100%, 30px 100%, 0 50%);
+    font: 400 38px var(--cond); text-transform: uppercase; text-align: center; letter-spacing: .02em; }
+  .bar .win { font-weight: 800; }
+  .bar .chip { height: 100%; display: grid; place-items: center; background: var(--orange); color: #000; font: 800 42px var(--cond); font-variant-numeric: tabular-nums;
+    clip-path: polygon(24px 0, calc(100% - 24px) 0, 100% 50%, calc(100% - 24px) 100%, 24px 100%, 0 50%); }
+  .bar.tall { height: 112px; font-size: 66px; font-weight: 800; grid-template-columns: 1fr; }
+  .vs-chip { width: 128px; height: 80px; margin: -6px 0; display: grid; place-items: center; background: var(--orange); color: #000; font: 800 50px var(--cond); position: relative; z-index: 1;
+    clip-path: polygon(26px 0, calc(100% - 26px) 0, 100% 50%, calc(100% - 26px) 100%, 26px 100%, 0 50%); }
+  .bar.info { width: 820px; grid-template-columns: 210px 1fr; font-size: 40px; font-weight: 700; }
+  .bar.info .chip { font-size: 30px; letter-spacing: .08em; background: #000; color: #fff; }
+  .st-foot { margin-top: auto; font: 700 28px var(--cond); letter-spacing: .12em; text-transform: uppercase; color: rgb(255 255 255 / .75); }
+  .polaroid { background: #f6f4ef; padding: 18px 18px 22px; transform: rotate(-2.5deg); box-shadow: 0 18px 40px rgb(0 0 0 / .45); position: relative; margin-top: 18px; }
+  .polaroid .ph { width: 620px; height: 470px; background: #c9cdc9; overflow: hidden; }
+  .polaroid img { width: 100%; height: 100%; object-fit: cover; object-position: 88% 30%; display: block; }
+  .tape { position: absolute; top: -22px; left: 50%; width: 180px; height: 46px; transform: translateX(-50%) rotate(4deg); background: rgb(243 115 34 / .85); }
+  .stencil .name-bar { margin-top: -46px; position: relative; z-index: 2; height: 104px; width: 820px; font-size: 70px; }
+  .st-sub2 { font: 700 40px var(--cond); letter-spacing: .3em; text-transform: uppercase; margin-top: -8px; }
+
+  /* =========================================================================
+     LOOK 2 — SCOREBOARD  (black, hazard stripes, tall heavy type)
+     ========================================================================= */
+  .scoreboard .layer.base { background: #0b0b0b; }
+  .scoreboard .grain { opacity: .12; }
+  .hazard { position: absolute; width: 520px; height: 520px;
+    background: repeating-linear-gradient(-45deg, var(--orange) 0 34px, transparent 34px 50px, var(--green) 50px 84px, transparent 84px 100px); }
+  .hazard.tr { top: 0; right: 0; clip-path: polygon(45% 0, 100% 0, 100% 55%); }
+  .hazard.bl { bottom: 0; left: 0; clip-path: polygon(0 45%, 55% 100%, 0 100%); }
+  .scoreboard .content { padding: 60px 70px 50px; align-items: stretch; }
+  .sb-head { display: flex; align-items: center; gap: 18px; }
+  .sb-head .logo-chip { width: 84px; height: 84px; background: #1b1b1b; }
+  .sb-head .logo-chip img { width: 68px; }
+  .sb-head span { font: 400 38px var(--heavy); letter-spacing: .06em; text-transform: uppercase; }
+  .skew { transform: skewX(-9deg); }
+  .sb-title-row { display: flex; align-items: flex-end; gap: 28px; margin-top: 18px; }
+  .sb-title { font: 400 230px/.84 var(--heavy); text-transform: uppercase; letter-spacing: -.005em; }
+  .sb-title-side { padding-bottom: 14px; display: flex; flex-direction: column; gap: 6px; }
+  .sb-title-side .a { font: 400 56px/1 var(--heavy); color: var(--orange); text-transform: uppercase; }
+  .sb-title-side .b { font: 700 36px var(--cond); text-transform: uppercase; letter-spacing: .06em; }
+  .sb-cards { display: flex; flex-direction: column; gap: 34px; margin-top: 44px; }
+  .sb-card-title { font: 400 58px/1 var(--heavy); text-transform: uppercase; margin-bottom: 12px; }
+  .sb-card-title em { font-style: normal; color: var(--orange); }
+  .sb-cells { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 14px; }
+  .cell { height: 156px; background: #1c1c1c; border: 3px solid #2a2a2a; display: flex; flex-direction: column; justify-content: center; padding: 0 26px; }
+  .cell .k { font: 700 26px var(--cond); letter-spacing: .14em; text-transform: uppercase; color: rgb(255 255 255 / .6); display: flex; justify-content: space-between; }
+  .cell .v { white-space: nowrap; font: 400 68px/1.05 var(--heavy); font-variant-numeric: tabular-nums; }
+  .cell.win { background: var(--orange); border-color: var(--orange); color: #000; }
+  .cell.win .k { color: rgb(0 0 0 / .7); }
+  .sb-big { font: 400 320px/.8 var(--heavy); text-transform: uppercase; margin-top: 30px; }
+  .sb-big.outline { color: transparent; -webkit-text-stroke: 5px var(--orange); }
+  .matchup { display: flex; align-items: center; justify-content: center; gap: 46px; margin-top: 56px; }
+  .team { display: flex; flex-direction: column; align-items: center; gap: 14px; }
+  .disc { width: 220px; height: 220px; border-radius: 50%; display: grid; place-items: center; }
+  .disc.us { background: #000; box-shadow: 0 0 0 8px #0b0b0b, 0 0 0 14px var(--orange); }
+  .disc.us img { width: 160px; }
+  .disc.them { background: #1c1c1c; box-shadow: 0 0 0 8px #0b0b0b, 0 0 0 14px #3a3a3a; font: 400 84px var(--heavy); }
+  .team span { font: 800 36px var(--cond); text-transform: uppercase; letter-spacing: .06em; }
+  .vs { font: 400 90px var(--heavy); color: var(--orange); }
+  .ticket { margin-top: auto; display: grid; grid-template-columns: 1fr 1fr 1.6fr; background: #fff; color: #000; border-radius: 18px; overflow: hidden; }
+  .ticket > div { padding: 26px 30px; display: flex; flex-direction: column; gap: 4px; }
+  .ticket > div + div { border-left: 4px dashed #c9c9c9; }
+  .ticket .k { font: 700 24px var(--cond); letter-spacing: .14em; text-transform: uppercase; color: #6b6b6b; }
+  .ticket .v { font: 400 50px/1 var(--heavy); text-transform: uppercase; }
+  .sb-photo { position: absolute; left: 0; right: 0; top: 0; height: 820px; background: #222; }
+  .sb-photo img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; display: block; }
+  .sb-photo::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to bottom, rgb(11 11 11 / .5) 0%, transparent 25%, transparent 50%, #0b0b0b 100%); }
+  .tag { display: inline-block; align-self: flex-start; background: var(--orange); color: #000; font: 400 40px var(--heavy); text-transform: uppercase; padding: 8px 22px; letter-spacing: .04em; }
+  .tag.white { background: #fff; }
+  .sb-name { font: 400 200px/.84 var(--heavy); text-transform: uppercase; }
+  .sb-name.o { color: var(--orange); }
+
+  /* =========================================================================
+     LOOK 3 — SPEED  (slanted italic type, outline text, slashes, halftone)
+     ========================================================================= */
+  .speed .layer.base { background: linear-gradient(160deg, #001a0f 0%, var(--green) 55%, #00361f 100%); }
+  .outline-words { position: absolute; left: -300px; top: -260px; width: 1900px; transform: rotate(-12deg); display: flex; flex-direction: column;
+    font: 900 italic 190px/.92 var(--cond); text-transform: uppercase; color: transparent; -webkit-text-stroke: 2px rgb(255 255 255 / .08); white-space: nowrap; }
+  .slash { position: absolute; top: -200px; height: 1800px; background: var(--orange); transform: rotate(18deg); }
+  .halftone { position: absolute; width: 640px; height: 640px; background-image: radial-gradient(circle, rgb(243 115 34 / .7) 0 4px, transparent 4.6px); background-size: 20px 20px; }
+  .halftone.bl { left: 0; bottom: 0; -webkit-mask-image: radial-gradient(circle at 0 100%, #000 0, transparent 68%); mask-image: radial-gradient(circle at 0 100%, #000 0, transparent 68%); }
+  .halftone.tr { right: 0; top: 0; -webkit-mask-image: radial-gradient(circle at 100% 0, #000 0, transparent 68%); mask-image: radial-gradient(circle at 100% 0, #000 0, transparent 68%); }
+  .speed .content { padding: 56px 80px 50px; align-items: stretch; }
+  .sp-head { display: flex; align-items: center; gap: 18px; font: 800 italic 38px var(--cond); text-transform: uppercase; letter-spacing: .04em; }
+  .sp-head .logo-chip { width: 84px; height: 84px; }
+  .sp-head .logo-chip img { width: 68px; }
+  .sp-kicker { font: 900 italic 64px/1 var(--cond); color: var(--orange); text-transform: uppercase; margin-top: 26px; }
+  .sp-title { font: 900 italic 220px/.82 var(--cond); text-transform: uppercase; letter-spacing: -.01em; }
+  .band { align-self: flex-start; background: #000; transform: skewX(-12deg); padding: 10px 28px; margin-top: 14px; }
+  .band > span { display: block; transform: skewX(12deg); font: 700 italic 38px var(--cond); text-transform: uppercase; letter-spacing: .04em; }
+  .band.white { background: #fff; color: #000; }
+  .band.orange { background: var(--orange); color: #000; }
+  .sp-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 34px; margin-top: 56px; }
+  .sp-colhead { display: flex; justify-content: space-between; align-items: baseline; border-bottom: 5px solid var(--orange); padding-bottom: 6px; margin-bottom: 14px; }
+  .sp-colhead b { font: 900 italic 56px/1 var(--cond); text-transform: uppercase; }
+  .sp-colhead span { font: 900 italic 56px/1 var(--cond); color: var(--orange); }
+  .sp-row { display: grid; grid-template-columns: 72px 1fr; gap: 0 20px; align-items: center; padding: 20px 0; }
+  .sp-row + .sp-row { border-top: 2px solid rgb(255 255 255 / .14); }
+  .wl { grid-row: span 2; height: 64px; display: grid; place-items: center; transform: skewX(-12deg); font: 900 italic 40px var(--cond); }
+  .wl.w { background: #fff; color: var(--green); }
+  .wl.l { background: rgb(0 0 0 / .45); color: rgb(255 255 255 / .75); }
+  .sp-row .s { font: 800 italic 76px/1 var(--cond); font-variant-numeric: tabular-nums; }
+  .sp-row .o { font: 600 italic 28px/1.2 var(--cond); text-transform: uppercase; letter-spacing: .06em; color: rgb(255 255 255 / .7); }
+  .combined { margin-top: auto; background: rgb(0 0 0 / .45); transform: skewX(-12deg); padding: 18px 34px; display: grid; grid-template-columns: auto 1fr 1fr 1fr; gap: 26px; align-items: center; }
+  .combined > * { transform: skewX(12deg); }
+  .combined .k { font: 900 italic 34px var(--cond); color: var(--orange); text-transform: uppercase; letter-spacing: .04em; }
+  .combined .v { font: 800 italic 40px/1 var(--cond); font-variant-numeric: tabular-nums; }
+  .combined .v small { display: block; font: 600 italic 22px var(--cond); color: rgb(255 255 255 / .65); letter-spacing: .06em; }
+  .streaks { position: absolute; left: 0; width: 420px; display: flex; flex-direction: column; gap: 22px; align-items: flex-end; }
+  .streaks i { display: block; height: 6px; background: linear-gradient(to right, transparent, rgb(255 255 255 / .45)); }
+  .sp-mega { font: 900 italic 300px/.8 var(--cond); text-transform: uppercase; letter-spacing: -.01em; }
+  .sp-mega.o { color: var(--orange); }
+  .sp-date { display: flex; align-items: center; gap: 40px; margin-top: auto; }
+  .sp-date .num { font: 900 italic 230px/.8 var(--cond); color: transparent; -webkit-text-stroke: 4px #fff; font-variant-numeric: tabular-nums; }
+  .sp-date .lines { display: flex; flex-direction: column; gap: 6px; font: 800 italic 46px/1.05 var(--cond); text-transform: uppercase; }
+  .sp-date .lines span:first-child { color: var(--orange); }
+  .sp-photo { position: absolute; right: 0; top: 0; bottom: 0; width: 540px; clip-path: polygon(34% 0, 100% 0, 100% 100%, 0 100%); background: #222; }
+  .sp-photo img { width: 100%; height: 100%; object-fit: cover; object-position: 84% 50%; display: block; }
+  .sp-photo::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgb(0 26 15 / .55), transparent 40%); }
+  .sp-vertical { position: absolute; left: 30px; bottom: 60px; transform-origin: left bottom; transform: rotate(-90deg) translateY(100%); font: 900 italic 250px/.8 var(--cond); color: transparent; -webkit-text-stroke: 3px rgb(255 255 255 / .22); text-transform: uppercase; white-space: nowrap; }
+  .sp-left { width: 450px; }
+  .sp-name { font: 900 italic 140px/.84 var(--cond); text-transform: uppercase; }
+  .sp-facts { display: flex; flex-direction: column; margin-top: 34px; }
+  .sp-facts div { padding: 14px 0; border-top: 2px solid rgb(255 255 255 / .16); }
+  .sp-facts b { display: block; font: 800 italic 26px var(--cond); color: var(--orange); letter-spacing: .1em; text-transform: uppercase; }
+  .sp-facts span { font: 700 italic 38px/1.1 var(--cond); text-transform: uppercase; }
+
+  /* =========================================================================
+     PLAIN BACKGROUNDS and transparent ELEMENTS (texture only, no words)
+     ========================================================================= */
+  .watermark { position: absolute; left: 50%; top: 50%; width: 920px; transform: translate(-50%, -50%) rotate(-8deg); filter: brightness(0) invert(1); opacity: .07; }
+  .hazard-band { position: absolute; left: 0; right: 0; height: 64px;
+    background: repeating-linear-gradient(-45deg, var(--orange) 0 34px, transparent 34px 50px, var(--green) 50px 84px, transparent 84px 100px); }
+  .element { position: relative; overflow: hidden; }
+  .element .hazard { width: 100%; height: 100%; }
+  .element .halftone { width: 100%; height: 100%; }
+  .element .halftone.white { background-image: radial-gradient(circle, #fff 0 4px, transparent 4.6px); }
+  .element .outline-words { -webkit-text-stroke: 3px #fff; opacity: .5; }
+  /* One speckle corner: same size as on a post (30% of the post's corner-to-corner distance) */
+  .element .speckle-one { opacity: .55; -webkit-mask-image: radial-gradient(circle 520px at 0 0, #000, transparent); mask-image: radial-gradient(circle 520px at 0 0, #000, transparent); }
+  .element .watermark { width: 90%; transform: translate(-50%, -50%); opacity: 1; }
+  /* Overlays: full-size see-through canvases, pieces at full strength (fade them in Canva) */
+  .overlay { position: relative; overflow: hidden; width: 1080px; }
+  .overlay .watermark { opacity: 1; }
+  .overlay .outline-words { -webkit-text-stroke: 3px #fff; }
+  /* Studio only: a checkerboard behind transparent elements so you can see their edges */
+  .checker { background: repeating-conic-gradient(#cfcfd4 0 25%, #f4f4f5 0 50%) 0 0 / 40px 40px; }
+  .studio-card .frame.small { zoom: .25; }
+  /* W / L chips from the Speed results, at 2× the mockup size (72 × 64 → 144 × 128) */
+  .wl-big { position: absolute; left: 14px; top: 0; width: 144px; height: 128px; display: grid; place-items: center; transform: skewX(-12deg); font: 900 italic 80px var(--cond); }
+  .wl-big.w { background: #fff; color: var(--green); }
+  .wl-big.l { background: rgb(0 0 0 / .45); color: rgb(255 255 255 / .75); }
+</style>
+</head>
+<body>
+<!-- Texture recipes (SVG filters), shared by every graphic on the page. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- Crumpled paper: "turbulence" noise has sharp creases; it is treated as a bumpy surface and lit from one side -->
+  <filter id="paper" x="0" y="0" width="100%" height="100%">
+    <feTurbulence type="turbulence" baseFrequency="0.0035 0.005" numOctaves="5" seed="12" result="noise" />
+    <feDiffuseLighting in="noise" lighting-color="#ffffff" surfaceScale="22"><feDistantLight azimuth="235" elevation="40" /></feDiffuseLighting>
+  </filter>
+  <!-- Speckles: very fine noise, keeping only the brightest specks -->
+  <filter id="speckle" x="0" y="0" width="100%" height="100%">
+    <feTurbulence type="fractalNoise" baseFrequency="0.75" numOctaves="2" seed="3" />
+    <feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  16 0 0 0 -10" />
+  </filter>
+  <!-- Film grain: fine noise everywhere -->
+  <filter id="grain" x="0" y="0" width="100%" height="100%">
+    <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="3" seed="11" />
+    <feColorMatrix values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1.6 -.5" />
+  </filter>
+  <!-- Crinkle shadows only: the paper recipe, but bright areas become see-through and dark areas black,
+       so it can sit on top of any color (for the transparent "Elements" file) -->
+  <filter id="paper-alpha" x="0" y="0" width="100%" height="100%">
+    <feTurbulence type="turbulence" baseFrequency="0.0035 0.005" numOctaves="5" seed="12" result="noise" />
+    <feDiffuseLighting in="noise" lighting-color="#ffffff" surfaceScale="22" result="lit"><feDistantLight azimuth="235" elevation="40" /></feDiffuseLighting>
+    <feColorMatrix in="lit" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  -3 0 0 0 2" />
+  </filter>
+  <!-- Rough paint edges: pushes a shape's edges around using noise -->
+  <filter id="rough" x="-20%" y="-20%" width="140%" height="140%">
+    <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="3" seed="5" result="n" />
+    <feDisplacementMap in="SourceGraphic" in2="n" scale="46" xChannelSelector="R" yChannelSelector="G" />
+  </filter>
+</svg>
+
+<div id="app"></div>
+
+<script>
+  // ------------------------------------------------------------------
+  // DATA — what the graphics say. Scores are Meet #1 (meets-2026-2027.json).
+  // Senior name and facts are placeholders.
+  // ------------------------------------------------------------------
+  const DATA = {
+    us: "Kettle Run",
+    results: {
+      title: "Meet #1",
+      type: "Triple Dual",
+      date: "December 4th, 2026",
+      short: "Dec 4",
+      pool: "PWAC",
+      opponents: [
+        { name: "Brentsville", boys: [95, 127], girls: [80, 135] },
+        { name: "Liberty", boys: [120, 116], girls: [96, 148] },
+        { name: "Meridian", boys: [132, 83], girls: [74, 153] },
+      ],
+    },
+    meetday: {
+      opponent: "Sherando", abbr: "SHS", type: "Single Dual", homeAway: "Away",
+      weekday: "Tuesday", date: "Dec 8", numeric: "12.08", time: "7:00 PM",
+      pool: "Winchester Rec Center",
+    },
+    senior: {
+      first: "First", last: "Last", classOf: "Class of 2027",
+      photo: "../src/assets/photos/IMG_6483.jpg",
+      facts: [["Events", "200 IM, 100 Breast"], ["Years", "4 on the team"], ["Next year", "College or plans"]],
+    },
+  };
+
+  const LOOKS = {
+    stencil: { name: "1. Stencil", note: "Closest to the Fauquier posts: crumpled green paper, stencil headline, white arrow bars with orange score chips, an orange paint stroke." },
+    scoreboard: { name: "2. Scoreboard", note: "Black with orange/green hazard stripes, tall heavy type, scoreboard cells (orange = win)." },
+    speed: { name: "3. Speed", note: "Slanted italic type, repeated outline “Kettle Run” behind, orange slashes and halftone dots." },
+  };
+  const TEMPLATES = { results: "Meet results", meetday: "Meet day", senior: "Senior spotlight" };
+
+  // ---------- helpers ----------
+  const LOGO = "../src/assets/kr-logo-tight.svg";
+  const svgRect = (filter, cls) => `<svg class="tex ${cls}" viewBox="0 0 1080 1350" preserveAspectRatio="none"><rect width="1080" height="1350" filter="url(#${filter})" /></svg>`;
+  const up = (s) => s.toUpperCase();
+  // Boys, Girls, and Combined (boys + girls) score lists, from the opponents list
+  function groups(r) {
+    const rows = (pick) => r.opponents.map((o) => ({ name: o.name, us: pick(o)[0], them: pick(o)[1] }));
+    return [
+      ["Boys", rows((o) => o.boys)],
+      ["Girls", rows((o) => o.girls)],
+      ["Combined", rows((o) => [o.boys[0] + o.girls[0], o.boys[1] + o.girls[1]])],
+    ];
+  }
+  const record = (rows) => `${rows.filter((x) => x.us > x.them).length}–${rows.filter((x) => x.us < x.them).length}`;
+
+  // ================= LOOK 1: STENCIL =================
+  const paintStroke = (d, w) => `<path d="${d}" fill="none" stroke="#f37322" stroke-width="${w}" stroke-linecap="round" />`;
+  const stencilBg = (strokes) => `
+    <div class="layer base"></div>
+    ${svgRect("paper", "paper")}
+    <svg class="tex" viewBox="0 0 1080 1350"><g filter="url(#rough)" opacity=".9">${strokes}</g></svg>
+    ${svgRect("speckle", "speckle")}`;
+  const stHead = () => `<div class="st-head"><span class="logo-chip"><img src="${LOGO}" alt="" /></span><span>Kettle Run H.S. Swim</span></div>`;
+  const bar = (left, score, right, usWon) => `<div class="bar"><span class="t ${usWon ? "win" : ""}">${up(left)}</span><span class="chip"><span class="t">${score}</span></span><span class="t ${usWon ? "" : "win"}">${up(right)}</span></div>`;
+
+  const STENCIL = {
+    results: (d) => `
+      ${stencilBg(paintStroke("M 40 1400 C 90 1150, 130 1000, 210 760", 64) + paintStroke("M 0 1240 C 60 1100, 100 980, 150 880", 26))}
+      <div class="content">
+        ${stHead()}
+        <h1 class="st-title">Meet Results</h1>
+        <p class="st-sub t">${d.date} @ ${d.pool}</p>
+        ${groups(d).map(([label, rows]) => `
+          <p class="st-label">${label}:</p>
+          <div class="st-rows">${rows.map((x) => bar(DATA.us, `${x.us}–${x.them}`, x.name, x.us > x.them)).join("")}</div>`).join("")}
+      </div>`,
+
+    meetday: (d) => `
+      ${stencilBg(paintStroke("M 1120 120 C 1000 300, 960 420, 900 640", 70) + paintStroke("M 1100 300 C 1040 420, 1000 520, 980 600", 24))}
+      <div class="content">
+        ${stHead()}
+        <h1 class="st-title big">Meet<br />Day</h1>
+        <div class="st-rows" style="margin-top:30px;gap:0">
+          <div class="bar tall"><span>KETTLE RUN</span></div>
+          <div class="vs-chip">VS</div>
+          <div class="bar tall"><span class="t">${up(d.opponent)}</span></div>
+        </div>
+        <div class="st-rows" style="margin-top:40px">
+          <div class="bar info"><span class="chip">DATE</span><span class="t">${up(d.weekday)}, ${up(d.date)}</span></div>
+          <div class="bar info"><span class="chip">TIME</span><span class="t">${d.time}</span></div>
+          <div class="bar info"><span class="chip">POOL</span><span class="t">${up(d.pool)}</span></div>
+        </div>
+        <p class="st-foot t">${d.homeAway} @ ${d.opponent}, ${d.type}</p>
+      </div>`,
+
+    senior: (d) => `
+      ${stencilBg(paintStroke("M -40 900 C 200 860, 500 900, 1120 760", 90) + paintStroke("M -40 980 C 300 930, 700 960, 1120 860", 30))}
+      <div class="content">
+        ${stHead()}
+        <h1 class="st-title" style="font-size:150px;margin-top:10px">Senior</h1>
+        <p class="st-sub2">Spotlight</p>
+        <div class="polaroid"><span class="tape"></span><div class="ph"><img class="t" src="${d.photo}" alt="" /></div></div>
+        <div class="bar tall name-bar"><span class="t">${up(d.first)} ${up(d.last)}</span></div>
+        <div class="st-rows" style="margin-top:24px">
+          ${d.facts.map(([k, v]) => `<div class="bar info"><span class="chip">${up(k)}</span><span class="t">${up(v)}</span></div>`).join("")}
+        </div>
+      </div>`,
+  };
+
+  // ================= LOOK 2: SCOREBOARD =================
+  const sbBg = () => `<div class="layer base"></div>${svgRect("grain", "grain")}<div class="hazard tr"></div><div class="hazard bl"></div>`;
+  const sbHead = () => `<div class="sb-head"><span class="logo-chip"><img src="${LOGO}" alt="" /></span><span>Kettle Run Swimming</span></div>`;
+  const cell = (label, us, them) => {
+    const win = us > them;
+    return `<div class="cell ${win ? "win" : ""}"><span class="k">${label}<b class="t">${win ? "W" : "L"}</b></span><span class="v t">${us}–${them}</span></div>`;
+  };
+
+  const SCOREBOARD = {
+    results: (d) => `
+      ${sbBg()}
+      <div class="content">
+        ${sbHead()}
+        <div class="sb-title-row">
+          <h1 class="sb-title skew">Final</h1>
+          <div class="sb-title-side"><span class="a t">${d.type}</span><span class="b t">${d.title}, ${d.short} @ ${d.pool}</span></div>
+        </div>
+        <div class="sb-cards">
+          ${d.opponents.map((o) => `
+            <div>
+              <p class="sb-card-title skew"><em>VS</em> <span class="t">${o.name}</span></p>
+              <div class="sb-cells">
+                ${cell("Boys", ...o.boys)}${cell("Girls", ...o.girls)}${cell("Combined", o.boys[0] + o.girls[0], o.boys[1] + o.girls[1])}
+              </div>
+            </div>`).join("")}
+        </div>
+      </div>`,
+
+    meetday: (d) => `
+      ${sbBg()}
+      <div class="content">
+        ${sbHead()}
+        <h1 class="sb-big skew">Meet</h1>
+        <h1 class="sb-big outline skew" style="margin-top:0">Day</h1>
+        <div class="matchup">
+          <div class="team"><div class="disc us"><img src="${LOGO}" alt="" /></div><span>Kettle Run</span></div>
+          <span class="vs skew">VS</span>
+          <div class="team"><div class="disc them"><span class="t">${d.abbr}</span></div><span class="t">${d.opponent}</span></div>
+        </div>
+        <div class="ticket">
+          <div><span class="k">Date</span><span class="v t">${d.date}</span></div>
+          <div><span class="k">Time</span><span class="v t">${d.time}</span></div>
+          <div><span class="k">Pool</span><span class="v t">${d.pool}</span></div>
+        </div>
+      </div>`,
+
+    senior: (d) => `
+      ${sbBg()}
+      <div class="sb-photo"><img class="t" src="${d.photo}" alt="" /></div>
+      <div class="hazard tr"></div>
+      <div class="content">
+        ${sbHead()}
+        <span class="tag skew" style="margin-top:28px">Senior Spotlight</span>
+        <div style="margin-top:auto">
+          <h1 class="sb-name skew t">${d.first}</h1>
+          <h1 class="sb-name o skew t">${d.last}</h1>
+          <span class="tag white skew t" style="margin-top:20px">${d.classOf}</span>
+        </div>
+        <div class="sb-cells" style="margin-top:34px">
+          ${d.facts.map(([k, v]) => `<div class="cell"><span class="k">${k}</span><span class="v t" style="font-size:40px">${up(v)}</span></div>`).join("")}
+        </div>
+      </div>`,
+  };
+
+  // ================= LOOK 3: SPEED =================
+  const outlineWords = (lines = 9) => Array.from({ length: lines }, (_, i) => `<span style="margin-left:${(i % 3) * -220}px">Kettle Run Swimming Kettle Run Swimming</span>`).join("");
+  const spBg = (extra = "") => `
+    <div class="layer base"></div>
+    <div class="outline-words">${outlineWords()}</div>
+    <div class="slash" style="right:40px;width:26px"></div><div class="slash" style="right:-10px;width:12px"></div>
+    <div class="halftone bl"></div>${extra}`;
+  const spHead = () => `<div class="sp-head"><span class="logo-chip"><img src="${LOGO}" alt="" /></span>Kettle Run Swimming</div>`;
+
+  const SPEED = {
+    results: (d) => {
+      const [boys, girls, combined] = groups(d);
+      const col = ([label, rows]) => `
+        <div>
+          <div class="sp-colhead"><b>${label}</b><span class="t">${record(rows)}</span></div>
+          ${rows.map((x) => `<div class="sp-row"><span class="wl ${x.us > x.them ? "w" : "l"}"><span class="t">${x.us > x.them ? "W" : "L"}</span></span><span class="s t">${x.us}–${x.them}</span><span class="o t">vs ${x.name}</span></div>`).join("")}
+        </div>`;
+      return `
+        ${spBg()}
+        <div class="content">
+          ${spHead()}
+          <p class="sp-kicker t">${d.title}</p>
+          <h1 class="sp-title">Results</h1>
+          <div class="band"><span class="t">${d.type}, ${d.short} @ ${d.pool}</span></div>
+          <div class="sp-cols">${col(boys)}${col(girls)}</div>
+          <div class="combined"><span class="k">Combined</span>
+            ${combined[1].map((x) => `<span class="v"><span class="t">${x.us}–${x.them}</span><small class="t">vs ${up(x.name)}</small></span>`).join("")}
+          </div>
+        </div>`;
+    },
+
+    meetday: (d) => `
+      ${spBg(`<div class="halftone tr"></div>`)}
+      <div class="streaks" style="top:330px">${[260, 380, 200, 320, 240].map((w) => `<i style="width:${w}px"></i>`).join("")}</div>
+      <div class="content">
+        ${spHead()}
+        <h1 class="sp-mega" style="margin-top:70px;padding-left:40px">Meet</h1>
+        <h1 class="sp-mega o" style="padding-left:160px">Day</h1>
+        <div class="band white" style="margin-top:40px"><span class="t" style="font-size:76px;font-weight:900">VS ${up(d.opponent)}</span></div>
+        <div class="band orange"><span class="t">${d.homeAway}, ${d.type}</span></div>
+        <div class="sp-date">
+          <span class="num t">${d.numeric}</span>
+          <span class="lines t"><span>${d.weekday}</span><span>${d.time}</span><span>${d.pool}</span></span>
+        </div>
+      </div>`,
+
+    senior: (d) => `
+      ${spBg()}
+      <div class="sp-photo"><img class="t" src="${d.photo}" alt="" /></div>
+      <div class="slash" style="right:439px;width:18px;transform:rotate(7.8deg);top:-225px"></div>
+      <div class="sp-vertical">Senior</div>
+      <div class="content">
+        ${spHead()}
+        <div class="sp-left" style="margin-top:auto;padding-left:70px">
+          <div class="band orange" style="margin:0 0 18px"><span>Senior Spotlight</span></div>
+          <h1 class="sp-name t">${d.first}</h1>
+          <h1 class="sp-name t" style="color:var(--orange)">${d.last}</h1>
+          <div class="band white"><span class="t">${d.classOf}</span></div>
+          <div class="sp-facts">${d.facts.map(([k, v]) => `<div><b>${k}</b><span class="t">${v}</span></div>`).join("")}</div>
+        </div>
+      </div>`,
+  };
+
+  const RENDER = { stencil: STENCIL, scoreboard: SCOREBOARD, speed: SPEED };
+  const canvas = (look, tpl, mode) => `<div class="canvas ${look} mode-${mode}">${RENDER[look][tpl](DATA[tpl])}</div>`;
+
+  // ==================================================================
+  // PLAIN BACKGROUNDS — texture only, no words, at any height.
+  // Each draw(H) returns the layers for a 1080-wide, H-tall background.
+  // ==================================================================
+  const SIZES = { post: 1350, story: 1920, square: 1080 };
+  const tex = (filter, H, cls = "") => `<svg class="tex ${cls}" viewBox="0 0 1080 ${H}" preserveAspectRatio="none"><rect width="1080" height="${H}" filter="url(#${filter})" /></svg>`;
+  // Paint strokes are drawn for a 1350-tall post; `anchor` keeps them at the top, middle, or bottom on other sizes.
+  const strokeLayer = (H, paths, anchor, color = "#f37322") => {
+    const dy = anchor === "bottom" ? H - 1350 : anchor === "middle" ? (H - 1350) / 2 : 0;
+    return `<svg class="tex" viewBox="0 0 1080 ${H}"><g transform="translate(0 ${dy})"><g filter="url(#rough)" opacity=".9" stroke="${color}">${paths}</g></g></svg>`;
+  };
+  const path = (d, w) => `<path d="${d}" fill="none" stroke-width="${w}" stroke-linecap="round" />`;
+  const STROKES = {
+    left: path("M 40 1400 C 90 1150, 130 1000, 210 760", 64) + path("M 0 1240 C 60 1100, 100 980, 150 880", 26),
+    right: path("M 1120 120 C 1000 300, 960 420, 900 640", 70) + path("M 1100 300 C 1040 420, 1000 520, 980 600", 24),
+    band: path("M -40 700 C 200 660, 500 700, 1120 560", 90) + path("M -40 780 C 300 730, 700 760, 1120 660", 30),
+  };
+  const watermark = () => `<img class="watermark" src="${LOGO}" alt="" />`;
+  const paperBase = (H) => `<div class="layer base"></div>${tex("paper", H, "paper")}${tex("speckle", H, "speckle")}`;
+  const sbBase = (H) => `<div class="layer base"></div>${tex("grain", H, "grain")}`;
+  // Centered on the canvas (like the mockups) so they cross the full height on every size
+  const slashes = (H) => `<div class="slash" style="right:40px;width:26px;top:${H / 2 - 1500}px;height:3000px"></div><div class="slash" style="right:-10px;width:12px;top:${H / 2 - 1500}px;height:3000px"></div>`;
+  const spWords = (H) => `<div class="outline-words">${outlineWords(Math.ceil(H / 150) + 2)}</div>`;
+
+  const BACKGROUNDS = {
+    "stencil-paper": { name: "Stencil: paper only", draw: (H) => paperBase(H) },
+    "stencil-stroke-left": { name: "Stencil: stroke bottom left", draw: (H) => paperBase(H) + strokeLayer(H, STROKES.left, "bottom") },
+    "stencil-stroke-right": { name: "Stencil: stroke top right", draw: (H) => paperBase(H) + strokeLayer(H, STROKES.right, "top") },
+    "stencil-stroke-band": { name: "Stencil: stroke across", draw: (H) => paperBase(H) + strokeLayer(H, STROKES.band, "middle") },
+    "stencil-watermark": { name: "Stencil: logo watermark", draw: (H) => paperBase(H) + watermark() },
+    "scoreboard-corners": { name: "Scoreboard: stripe corners", draw: (H) => sbBase(H) + `<div class="hazard tr"></div><div class="hazard bl"></div>` },
+    "scoreboard-bands": { name: "Scoreboard: stripe bands", draw: (H) => sbBase(H) + `<div class="hazard-band" style="top:0"></div><div class="hazard-band" style="bottom:0"></div>` },
+    "scoreboard-watermark": { name: "Scoreboard: corners + watermark", draw: (H) => sbBase(H) + watermark() + `<div class="hazard tr"></div><div class="hazard bl"></div>` },
+    "speed-full": { name: "Speed: words, slashes, dots", draw: (H) => `<div class="layer base"></div>${spWords(H)}${slashes(H)}<div class="halftone bl"></div>` },
+    "speed-double": { name: "Speed: dots both corners", draw: (H) => `<div class="layer base"></div>${spWords(H)}${slashes(H)}<div class="halftone bl"></div><div class="halftone tr"></div>` },
+    "speed-clean": { name: "Speed: clean (no words)", draw: (H) => `<div class="layer base"></div>${slashes(H)}<div class="halftone bl"></div>` },
+  };
+  const bgLook = (id) => id.split("-")[0]; // "stencil-paper" → "stencil" (picks the CSS look)
+  const background = (id, size) => `<div class="canvas ${bgLook(id)}" style="height:${SIZES[size]}px">${BACKGROUNDS[id].draw(SIZES[size])}</div>`;
+
+  // ==================================================================
+  // ELEMENTS — single pieces with a see-through background (transparent PNG),
+  // for layering yourself. w × h is the file size in pixels.
+  // ==================================================================
+  const DIAG = path("M 120 1000 C 300 700, 600 400, 960 80", 96) + path("M 260 1010 C 420 780, 640 520, 900 260", 30);
+  const BAND = path("M -40 230 C 300 180, 700 240, 1120 160", 110) + path("M -40 330 C 300 290, 700 320, 1120 260", 34);
+  const ELEMENTS = {
+    "paint-stroke-orange": { name: "Paint stroke, orange", w: 1080, h: 1080, draw: () => strokeLayer(1080, DIAG, "top") },
+    "paint-stroke-white": { name: "Paint stroke, white", w: 1080, h: 1080, draw: () => strokeLayer(1080, DIAG, "top", "#ffffff") },
+    "paint-band-orange": { name: "Paint band, orange", w: 1080, h: 420, draw: () => strokeLayer(420, BAND, "top") },
+    "paint-band-white": { name: "Paint band, white", w: 1080, h: 420, draw: () => strokeLayer(420, BAND, "top", "#ffffff") },
+    "crinkle-shadows": { name: "Paper crinkle (shadows)", w: 1080, h: 1920, draw: () => tex("paper-alpha", 1920) },
+    "speckle-white": { name: "Speckles, white", w: 1080, h: 1920, draw: () => tex("speckle", 1920) },
+    // The Stencil look's white speckle corners (top left + bottom right), sized to match each background
+    "speckle-corners-post": { name: "Speckle corners (post)", w: 1080, h: 1350, draw: () => tex("speckle", 1350, "speckle") },
+    "speckle-corners-story": { name: "Speckle corners (story)", w: 1080, h: 1920, draw: () => tex("speckle", 1920, "speckle") },
+    "speckle-corners-square": { name: "Speckle corners (square)", w: 1080, h: 1080, draw: () => tex("speckle", 1080, "speckle") },
+    "speckle-corner-single": { name: "Speckle corner (one)", w: 600, h: 600, draw: () => tex("speckle", 600, "speckle-one") },
+    "hazard-corner": { name: "Hazard stripe corner", w: 520, h: 520, draw: () => `<div class="hazard tr"></div>` },
+    "halftone-orange": { name: "Halftone dots, orange", w: 640, h: 640, draw: () => `<div class="halftone bl"></div>` },
+    "halftone-white": { name: "Halftone dots, white", w: 640, h: 640, draw: () => `<div class="halftone bl white"></div>` },
+    "outline-words": { name: "Outline “Kettle Run Swimming”", w: 1080, h: 1920, draw: () => spWords(1920) },
+    "logo-watermark-white": { name: "Logo silhouette, white", w: 1080, h: 1080, draw: () => watermark() },
+  };
+  // Slanted bars from the Speed look (black band, white/orange bands, see-through Combined bar).
+  // Same 12° slant as the mockups at every size: the slant shifts the top edge right by height × tan(12°).
+  const BAND_COLORS = { black: ["#000000", 1], white: ["#ffffff", 1], orange: ["#f37322", 1], "black-45": ["#000000", 0.45] };
+  const BAND_SIZES = [[480, 66], [720, 66], [960, 66], [600, 110], [960, 110]];
+  const bandSvg = (w, h, fill, opacity) => {
+    const off = Math.round(h * Math.tan((12 * Math.PI) / 180) * 10) / 10;
+    return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}"><polygon points="${off},0 ${w},0 ${w - off},${h} 0,${h}" fill="${fill}" fill-opacity="${opacity}"/></svg>`;
+  };
+  for (const [color, [fill, opacity]] of Object.entries(BAND_COLORS))
+    for (const [w, h] of BAND_SIZES)
+      ELEMENTS[`band-${color}-${w}x${h}`] = { name: `Slanted bar, ${color} ${w}×${h}`, w, h, draw: () => bandSvg(w, h, fill, opacity) };
+
+  // W / L chips from the Speed results: ready-made (with the letter) and blank shapes, 2× mockup size.
+  const CHIP_COLORS = { white: ["#ffffff", 1], "black-45": ["#000000", 0.45], black: ["#000000", 1], orange: ["#f37322", 1], green: ["#005130", 1] };
+  ELEMENTS["chip-W"] = { name: "W chip (win)", w: 172, h: 128, draw: () => `<div class="wl-big w">W</div>` };
+  ELEMENTS["chip-L"] = { name: "L chip (loss)", w: 172, h: 128, draw: () => `<div class="wl-big l">L</div>` };
+  for (const [color, [fill, opacity]] of Object.entries(CHIP_COLORS))
+    ELEMENTS[`chip-blank-${color}`] = { name: `Blank chip, ${color}`, w: 172, h: 128, draw: () => bandSvg(172, 128, fill, opacity) };
+
+  const element = (id) => { const e = ELEMENTS[id]; return `<div class="element" style="width:${e.w}px;height:${e.h}px">${e.draw()}</div>`; };
+
+  // ==================================================================
+  // OVERLAYS — each piece already in place on an empty, full-size, see-through
+  // canvas (post, story, or square), so it lines up when dropped on top of a post.
+  // ==================================================================
+  const OVERLAYS = {
+    "paint-stroke-left-orange": { name: "Paint stroke, bottom left (orange)", draw: (H) => strokeLayer(H, STROKES.left, "bottom") },
+    "paint-stroke-left-white": { name: "Paint stroke, bottom left (white)", draw: (H) => strokeLayer(H, STROKES.left, "bottom", "#ffffff") },
+    "paint-stroke-right-orange": { name: "Paint stroke, top right (orange)", draw: (H) => strokeLayer(H, STROKES.right, "top") },
+    "paint-stroke-right-white": { name: "Paint stroke, top right (white)", draw: (H) => strokeLayer(H, STROKES.right, "top", "#ffffff") },
+    "paint-band-orange": { name: "Paint band across (orange)", draw: (H) => strokeLayer(H, STROKES.band, "middle") },
+    "paint-band-white": { name: "Paint band across (white)", draw: (H) => strokeLayer(H, STROKES.band, "middle", "#ffffff") },
+    "crinkle-shadows": { name: "Paper crinkle shadows", draw: (H) => tex("paper-alpha", H) },
+    "speckle-corners": { name: "Speckle corners (Stencil)", draw: (H) => tex("speckle", H, "speckle") },
+    "speckle-full": { name: "Speckles, full frame", draw: (H) => tex("speckle", H) },
+    "hazard-corners": { name: "Hazard stripe corners", draw: () => `<div class="hazard tr"></div><div class="hazard bl"></div>` },
+    "hazard-bands": { name: "Hazard stripe bands", draw: () => `<div class="hazard-band" style="top:0"></div><div class="hazard-band" style="bottom:0"></div>` },
+    "speed-slashes": { name: "Orange slashes (Speed)", draw: (H) => slashes(H) },
+    "halftone-bottom-left": { name: "Halftone dots, bottom left", draw: () => `<div class="halftone bl"></div>` },
+    "halftone-both-corners": { name: "Halftone dots, both corners", draw: () => `<div class="halftone bl"></div><div class="halftone tr"></div>` },
+    "outline-words": { name: "Outline “Kettle Run Swimming”", draw: (H) => spWords(H) },
+    "logo-watermark": { name: "Logo watermark (white)", draw: () => watermark() },
+  };
+  const overlay = (id, size) => `<div class="overlay" style="height:${SIZES[size]}px">${OVERLAYS[id].draw(SIZES[size])}</div>`;
+
+  // ---------- page setup: read the settings from the address bar ----------
+  const params = new URLSearchParams(location.search);
+  const mode = params.get("mode") === "bg" ? "bg" : "mock";
+  const view = ["mockups", "backgrounds", "overlays", "elements"].includes(params.get("view")) ? params.get("view") : "mockups";
+  const size = SIZES[params.get("size")] ? params.get("size") : "post";
+  const app = document.getElementById("app");
+
+  if (params.has("export") || params.has("bg") || params.has("el") || params.has("ov")) {
+    // Export view: one graphic at full size, nothing else on the page
+    document.body.classList.add("export");
+    if (params.has("bg")) app.innerHTML = background(BACKGROUNDS[params.get("bg")] ? params.get("bg") : "stencil-paper", size);
+    else if (params.has("ov")) app.innerHTML = overlay(OVERLAYS[params.get("ov")] ? params.get("ov") : "speckle-corners", size);
+    else if (params.has("el")) app.innerHTML = element(ELEMENTS[params.get("el")] ? params.get("el") : "paint-stroke-orange");
+    else {
+      const look = RENDER[params.get("look")] ? params.get("look") : "stencil";
+      const tpl = TEMPLATES[params.get("export")] ? params.get("export") : "results";
+      app.innerHTML = canvas(look, tpl, mode);
+    }
+  } else {
+    const seg = (key, options, current) => `<div class="seg">${Object.entries(options).map(([value, label]) =>
+      `<button type="button" data-key="${key}" data-value="${value}" aria-pressed="${current === value}">${label}</button>`).join("")}</div>`;
+    const card = (title, href, inner) => `<article class="studio-card"><header>${title}<a href="${href}" target="_blank">Full size ↗</a></header>${inner}</article>`;
+
+    let body = "";
+    if (view === "mockups") {
+      body = `<p class="studio-note">Results are Meet #1; the senior is a placeholder. “Background only” hides the names, scores, and photo.</p>
+        ${Object.entries(LOOKS).map(([look, info]) => `
+          <section class="look-row"><h2>${info.name}</h2><p>${info.note}</p>
+            <div class="look-grid">${Object.entries(TEMPLATES).map(([tpl, name]) =>
+              card(name, `?export=${tpl}&look=${look}&mode=${mode}`, `<div class="frame">${canvas(look, tpl, mode)}</div>`)).join("")}</div>
+          </section>`).join("")}`;
+    } else if (view === "backgrounds") {
+      body = `<p class="studio-note">Texture only, no words. Every background comes in post (1080×1350), story (1080×1920), and square (1080×1080) size.</p>
+        ${Object.entries(LOOKS).map(([look, info]) => `
+          <section class="look-row"><h2>${info.name}</h2>
+            <div class="look-grid">${Object.entries(BACKGROUNDS).filter(([id]) => bgLook(id) === look).map(([id, b]) =>
+              card(b.name.split(": ")[1], `?bg=${id}&size=${size}`, `<div class="frame small">${background(id, size)}</div>`)).join("")}</div>
+          </section>`).join("")}`;
+    } else if (view === "overlays") {
+      body = `<p class="studio-note">Each piece already in place on an empty, see-through canvas the same size as the post. Drop it on top and it lines up; use Transparency in Canva to fade it. The dark gray only shows where it's see-through.</p>
+        <section class="look-row"><div class="look-grid">${Object.entries(OVERLAYS).map(([id, o]) =>
+          card(o.name, `?ov=${id}&size=${size}`, `<div class="frame small" style="background:#3f3f46">${overlay(id, size)}</div>`)).join("")}</div></section>`;
+    } else {
+      body = `<p class="studio-note">Single pieces with a see-through background (transparent PNG) to layer in Canva. The checkerboard only shows where it's see-through.</p>
+        <section class="look-row"><div class="look-grid">${Object.entries(ELEMENTS).map(([id, e]) =>
+          card(e.name, `?el=${id}`, `<div class="frame small checker" style="${id.includes("white") || id.startsWith("speckle") || id === "outline-words" ? "background:#3f3f46" : ""}">${element(id)}</div>`)).join("")}</div></section>`;
+    }
+
+    app.innerHTML = `
+      <div class="studio-bar">
+        <h1>KR Graphics Studio</h1>
+        <label>View ${seg("view", { mockups: "Mockups", backgrounds: "Backgrounds", overlays: "Overlays", elements: "Elements" }, view)}</label>
+        ${view === "mockups" ? `<label>Show ${seg("mode", { mock: "Mockup", bg: "Background only" }, mode)}</label>` : ""}
+        ${view === "backgrounds" || view === "overlays" ? `<label>Size ${seg("size", { post: "Post", story: "Story", square: "Square" }, size)}</label>` : ""}
+      </div>${body}`;
+    app.querySelectorAll(".seg button").forEach((btn) =>
+      btn.addEventListener("click", () => {
+        params.set(btn.dataset.key, btn.dataset.value);
+        location.search = params.toString(); // reload with the new setting in the address bar
+      }),
+    );
+  }
+</script>
+</body>
+</html>

@@ -6,3 +6,6 @@ dist/
 
 # macOS folder metadata
 .DS_Store
+
+# Exported Instagram graphics (recreate with: npm run graphics)
+graphics/out/

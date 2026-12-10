@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "node --watch-path=src scripts/build.mjs",
     "build": "node scripts/build.mjs --minify",
-    "records:meta": "node scripts/update-records-meta.mjs"
+    "records:meta": "node scripts/update-records-meta.mjs",
+    "graphics": "node graphics/export.mjs"
   },
   "repository": {
     "type": "git",

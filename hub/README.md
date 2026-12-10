@@ -220,20 +220,26 @@ tab named after it ("Meet #1", "Districts"). Nothing to copy or rename.
 
 - **Top:** going (boys, girls), not going, no answer. Updates as you change Going. If some swimmers
   going have no Team on the Roster, it says how many (fill Team in, then update the tab).
-- **A–I, the entries grid:** the same layout as last season's entries sheets. Pick names from the
-  dropdowns: they list only swimmers marked **Going = Yes**, boys in boys' events, girls in girls'.
-- **K–W, the swimmers:** Team, **Going** (copied from the meet's availability answers, then yours to change), their 1st/2nd
-  choice and notes, **Signed out to** (away meets; fills in by itself as parents answer), Ind and
-  Total events entered, and **Race #1–4** filled in from the grid in event order (the same view as
-  Team Manager's entries report, for typing them in).
-- **Red** = over 2 individual or 4 total events, or entered but not going.
+- **A–M, the entries grid:** the same layout as last season's entries sheets, plus exhibition.
+  Pick names from the dropdowns: they list only swimmers marked **Going = Yes**, boys in boys'
+  events, girls in girls'.
+  - **F–I, Entry / Leg 1–4:** who swims for points (a relay's legs, in order).
+  - **J–M, Exhibition 1–4:** extra swimmers who swim but don't score. Individual events only: on
+    relay rows these cells are gray and won't take a name.
+- **O–AA, the swimmers:** Team, **Going** (copied from the meet's availability answers, then yours
+  to change), their 1st/2nd choice and notes, **Signed out to** (away meets; fills in by itself as
+  parents answer), Ind and Total events entered (exhibition swims count), and **Race #1–4** filled
+  in from the grid in event order, e.g. "100 Free (exhibition)" (the same view as Team Manager's
+  entries report, for typing them in).
+- **Red** = over 2 individual or 4 total events, entered but not going, or the same swimmer twice
+  in one event (two legs of a relay, or both entered and exhibition).
 - **A small black triangle on a swimmer's name** = their availability came from an email that's on
   the Roster for a different swimmer or family (a teammate answering for them, by accident or not).
   Hover to read which. Emails that aren't on the Roster at all are never flagged, and siblings
   sharing a parent's email aren't either. Every answer's email is also in the meet's hidden
   Availability answers tab.
 - Someone not on the list (forgot to answer, new swimmer)? Type their name in the next empty row
-  of K ("Last, First") and set Going to Yes.
+  of O ("Last, First") and set Going to Yes.
 
 **It keeps itself up to date until meet day.** Every night, the swimmer list takes in new form
 answers and new Roster swimmers (added at the bottom), and Team is recopied from the Roster.
@@ -282,7 +288,7 @@ when there's signal again, with the time they were really made. The pill in the 
 the top says how many are waiting (it normally says when the list was last updated; tap it to
 refresh).
 
-**Where it's saved:** two columns on the meet tab, **AB Bus there** and **AC Bus home** ("On bus
+**Where it's saved:** two columns on the meet tab, **AF Bus there** and **AG Bus home** ("On bus
 5:02 PM", "Own ride", "Released 9:35 PM"), added the first time you open that meet's roll call.
 A second coach on their own phone sees the same list (refreshed every 30 seconds), and you keep a
 record. You can type or clear these cells in the Sheet too.

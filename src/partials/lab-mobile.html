@@ -1,0 +1,214 @@
+<!--
+  TEMPORARY phone-layout lab (remove once picked: delete this file and its include lines).
+  Phones only (under 768px); desktop is never affected. The buttons put data-lab-m (layout) and
+  data-lab-t (text size) on <html>; the CSS below restyles the page for that choice without touching
+  the page's HTML. Once a choice is made, it gets built into the pages with normal Tailwind classes
+  (max-md:…) and this file goes away.
+    Layout  Current: as built
+            A "Flat cards": cards inside a section become plain rows divided by thin lines
+            C "Article": no boxes at all, a left-aligned full-width page header, sections divided by
+                         a line with generous space, and on Resources each section collapses to its title
+    Text    13px: as built   15px: a standard mobile reading size (headings and notes scale with it)
+  ?m=a / ?m=c and ?t=15 in the address pick options directly.
+-->
+<style>
+  @media (width < 48rem) {
+    /* ---------- A and C: flatten the cards inside sections ---------- */
+    html:is([data-lab-m="a"], [data-lab-m="c"]) main section :is(.rounded-xl.border, .rounded-lg.bg-fg\/4) {
+      border-width: 0;
+      border-radius: 0;
+      padding: 0;
+      background: none;
+      box-shadow: none;
+    }
+    /* Stacked items get a thin line between them (not the 2-column number grid) */
+    html:is([data-lab-m="a"], [data-lab-m="c"]) main section :is(.grid.gap-3:not(.grid-cols-2), .space-y-2\.5) > * + * {
+      border-top: 1px solid var(--color-line);
+      padding-top: 12px;
+    }
+    html:is([data-lab-m="a"], [data-lab-m="c"]) main section .space-y-2\.5 > * + * {
+      margin-top: 12px;
+    }
+    /* Wrappers that used to inset cards now line up with the rest of the text */
+    html:is([data-lab-m="a"], [data-lab-m="c"]) main section > .grid.p-3 {
+      padding: 16px;
+    }
+
+    /* ---------- C only: one clean sheet ---------- */
+    html[data-lab-m="c"] body {
+      background: var(--color-surface);
+    }
+    /* 4px here + 16px inside each section = a 20px margin on both sides */
+    html[data-lab-m="c"] main {
+      padding: 0 4px 24px;
+    }
+    /* Page header: a full-width band joined to the site header, text left-aligned on the same 20px edge */
+    html[data-lab-m="c"] main section.relative.bg-black {
+      margin: 0 -4px;
+      border-radius: 0;
+    }
+    html[data-lab-m="c"] main section.relative.bg-black > div.relative {
+      align-items: flex-start;
+      text-align: left;
+      padding: 20px 20px 24px;
+    }
+    html[data-lab-m="c"] main .grid.gap-6 {
+      gap: 0;
+    }
+    /* Sections: no card, a line between sections, more room above each title */
+    html[data-lab-m="c"] main section.rounded-2xl.border {
+      border-width: 0;
+      border-radius: 0;
+      box-shadow: none;
+      background: none;
+    }
+    html[data-lab-m="c"] main section.rounded-2xl.border + section.rounded-2xl.border,
+    html[data-lab-m="c"] main section.rounded-2xl.border + div > section.rounded-2xl.border:first-child {
+      border-top: 1px solid var(--color-line);
+    }
+    html[data-lab-m="c"] main section.rounded-2xl.border > div.border-b:first-child {
+      border-bottom-width: 0;
+      padding-top: 28px;
+      padding-bottom: 4px;
+    }
+    html[data-lab-m="c"] main section.rounded-2xl.border:first-of-type > div.border-b:first-child {
+      padding-top: 8px;
+    }
+    /* Resources: the collapsible sections replace the scrolling contents chips */
+    html[data-lab-m="c"] nav[aria-label="On this page"] {
+      display: none;
+    }
+    html[data-lab-m="c"] section[data-lab-collapsible] {
+      border-top: 1px solid var(--color-line);
+    }
+    html[data-lab-m="c"] section[data-lab-collapsible]:first-child {
+      border-top-width: 0;
+    }
+    html[data-lab-m="c"] section[data-lab-collapsible] > div:first-child {
+      cursor: pointer;
+      padding-top: 18px !important;
+      padding-bottom: 18px !important;
+    }
+    html[data-lab-m="c"] section[data-lab-collapsible] > div:first-child::after {
+      content: "+";
+      margin-left: auto;
+      font-size: 20px;
+      line-height: 1;
+      color: var(--color-fg-subtle);
+    }
+    html[data-lab-m="c"] section[data-lab-collapsible][data-lab-open] > div:first-child::after {
+      content: "−";
+    }
+    html[data-lab-m="c"] section[data-lab-collapsible]:not([data-lab-open]) > :not(:first-child) {
+      display: none;
+    }
+    html[data-lab-m="c"] section[data-lab-collapsible][data-lab-open] {
+      padding-bottom: 12px;
+    }
+
+    /* ---------- Text: 15px (standard mobile sizes; headings and notes scale up with it) ---------- */
+    html[data-lab-t="15"] {
+      --size-body: 15px;
+      --size-card: 14px;
+      --size-small: 13px;
+      --size-label: 11px;
+      --size-sub: 16px;
+      --size-section: 20px;
+      --size-title: 28px;
+    }
+  }
+</style>
+<div class="fixed right-3 bottom-3 z-50 grid gap-1.5 rounded-xl border border-line bg-surface p-2 text-[12px] shadow-lg md:hidden">
+  <div class="flex items-center gap-2">
+    <p class="w-12 text-[10px] font-semibold tracking-wide text-fg-muted uppercase">Layout</p>
+    <div class="flex gap-1 rounded-lg bg-fg/5 p-1" data-lab-group="m">
+      <button type="button" data-value="current" class="rounded-md px-2 py-1 font-medium text-fg-muted aria-pressed:bg-surface aria-pressed:text-fg aria-pressed:shadow-sm">Current</button>
+      <button type="button" data-value="a" class="rounded-md px-2 py-1 font-medium text-fg-muted aria-pressed:bg-surface aria-pressed:text-fg aria-pressed:shadow-sm">A</button>
+      <button type="button" data-value="c" class="rounded-md px-2 py-1 font-medium text-fg-muted aria-pressed:bg-surface aria-pressed:text-fg aria-pressed:shadow-sm">C: Article</button>
+    </div>
+  </div>
+  <div class="flex items-center gap-2">
+    <p class="w-12 text-[10px] font-semibold tracking-wide text-fg-muted uppercase">Text</p>
+    <div class="flex gap-1 rounded-lg bg-fg/5 p-1" data-lab-group="t">
+      <button type="button" data-value="13" class="rounded-md px-2 py-1 font-medium text-fg-muted aria-pressed:bg-surface aria-pressed:text-fg aria-pressed:shadow-sm">13px</button>
+      <button type="button" data-value="15" class="rounded-md px-2 py-1 font-medium text-fg-muted aria-pressed:bg-surface aria-pressed:text-fg aria-pressed:shadow-sm">15px</button>
+    </div>
+  </div>
+</div>
+<script>
+  (() => {
+    const root = document.documentElement;
+    const phone = matchMedia("(width < 48rem)");
+    const params = new URLSearchParams(location.search);
+    const defaults = { m: "c", t: "13" };
+
+    // ----- Collapsible sections (Resources, layout C, phones) -----
+    // Each section card with an id becomes a row: tap its header to open or close it.
+    const collapsible = document.querySelector('nav[aria-label="On this page"]')
+      ? [...document.querySelectorAll("main section[id].rounded-2xl")]
+      : [];
+    const collapsing = () => root.dataset.labM === "c" && phone.matches;
+
+    function setOpen(section, open) {
+      section.toggleAttribute("data-lab-open", open);
+      section.firstElementChild.setAttribute("aria-expanded", String(open));
+    }
+    function updateCollapsible() {
+      for (const section of collapsible) {
+        const header = section.firstElementChild;
+        if (collapsing()) {
+          section.setAttribute("data-lab-collapsible", "");
+          header.setAttribute("role", "button");
+          header.tabIndex = 0;
+          header.setAttribute("aria-expanded", String(section.hasAttribute("data-lab-open")));
+        } else {
+          section.removeAttribute("data-lab-collapsible");
+          header.removeAttribute("role");
+          header.removeAttribute("tabindex");
+          header.removeAttribute("aria-expanded");
+        }
+      }
+    }
+    for (const section of collapsible) {
+      const header = section.firstElementChild;
+      header.addEventListener("click", () => collapsing() && setOpen(section, !section.hasAttribute("data-lab-open")));
+      header.addEventListener("keydown", (event) => {
+        if (collapsing() && (event.key === "Enter" || event.key === " ")) {
+          event.preventDefault();
+          setOpen(section, !section.hasAttribute("data-lab-open"));
+        }
+      });
+    }
+    // A link to #something inside a closed section (e.g. "State qualifying times →", or arriving
+    // from another page at resources.html#attendance) opens that section first.
+    function openFor(hash) {
+      const target = hash.length > 1 && document.getElementById(decodeURIComponent(hash.slice(1)));
+      const section = target?.closest("section[data-lab-collapsible]");
+      if (!section) return;
+      setOpen(section, true);
+      requestAnimationFrame(() => target.scrollIntoView());
+    }
+    document.addEventListener("click", (event) => {
+      const link = event.target.closest('a[href^="#"]');
+      if (link) openFor(link.getAttribute("href"));
+    });
+
+    // ----- The switcher -----
+    function pick(group, value) {
+      root.dataset[group === "m" ? "labM" : "labT"] = value;
+      for (const b of document.querySelectorAll(`[data-lab-group="${group}"] button`)) b.setAttribute("aria-pressed", String(b.dataset.value === value));
+      try { localStorage.setItem(`lab-${group}`, value); } catch {}
+      updateCollapsible();
+    }
+    for (const group of ["m", "t"]) {
+      let saved = params.get(group);
+      if (!saved) {
+        try { saved = localStorage.getItem(`lab-${group}`); } catch {}
+      }
+      pick(group, saved ?? defaults[group]);
+      for (const b of document.querySelectorAll(`[data-lab-group="${group}"] button`)) b.addEventListener("click", () => pick(group, b.dataset.value));
+    }
+    phone.addEventListener("change", updateCollapsible);
+    openFor(location.hash);
+  })();
+</script>
