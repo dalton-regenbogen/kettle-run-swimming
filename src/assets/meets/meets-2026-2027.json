@@ -63,7 +63,22 @@
       "pool": "WRC",
       "volunteers": "https://www.signupgenius.com/go/10C0F4AA4AC22A7F9C25-68179594-202627",
       "availabilityOpens": "2026-12-08",
-      "availabilityCloses": "2026-12-10"
+      "availabilityCloses": "2026-12-10",
+      "results": {
+        "pdf": "",
+        "boys": {
+          "scores": [
+            { "vs": "JWHS", "us": 61 , "them": 102 },
+            { "vs": "MBHS", "us": 82 , "them": 69 }
+          ]
+        },
+        "girls": {
+          "scores": [
+            { "vs": "JWHS", "us": 70 , "them": 89 },
+            { "vs": "MBHS", "us": 62 , "them": 92 }
+          ]
+        }
+      }
     },
     {
       "date": "2026-12-18",
