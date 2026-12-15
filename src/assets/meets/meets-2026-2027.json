@@ -83,8 +83,8 @@
     {
       "date": "2026-12-18",
       "time": "7:00 PM",
-      "type": "Triple Dual",
-      "opponents": ["FHS", "MBHS", "JHHS"],
+      "type": "Double Dual",
+      "opponents": ["FHS", "MBHS"],
       "homeAway": "Away",
       "host": "Fauquier",
       "pool": "WARF",
